@@ -1,7 +1,12 @@
 #include "camera_profile_store.h"
 
 namespace {
-constexpr const char* kNamespace = "ricoh2";
+constexpr const char* kGr3Namespace = "ricoh_gr3";
+constexpr const char* kGr4Namespace = "ricoh2";
+
+const char* namespaceForGeneration(RicohCameraGeneration generation) {
+  return generation == RicohCameraGeneration::Gr3 ? kGr3Namespace : kGr4Namespace;
+}
 
 String getStringIfPresent(Preferences& prefs, const char* key) {
   return prefs.isKey(key) ? prefs.getString(key, "") : String();
@@ -22,11 +27,26 @@ bool sameBleAddress(const String& left, const String& right) {
 }
 }  // namespace
 
+void CameraProfileStore::selectGeneration(RicohCameraGeneration generation) {
+  const char* selectedNamespace = namespaceForGeneration(generation);
+  if (_namespace == selectedNamespace) {
+    return;
+  }
+  if (_begun) {
+    _prefs.end();
+    _begun = false;
+  }
+  _namespace = selectedNamespace;
+}
+
 bool CameraProfileStore::begin() {
   if (_begun) {
     return true;
   }
-  _begun = _prefs.begin(kNamespace, false);
+  if (_namespace == nullptr) {
+    _namespace = namespaceForGeneration(activeRicohProtocolProfile().generation);
+  }
+  _begun = _prefs.begin(_namespace, false);
   return _begun;
 }
 

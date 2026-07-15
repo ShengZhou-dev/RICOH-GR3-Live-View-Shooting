@@ -91,6 +91,10 @@ bool DisplayUi::begin() {
     return true;
 }
 
+void DisplayUi::setCameraTitle(const char* title) {
+    _cameraTitle = safeText(title, "RICOH GR");
+}
+
 void DisplayUi::showBoot(const char* message) {
     clear(COLOR_BG);
 
@@ -151,6 +155,57 @@ void DisplayUi::showBoot(const char* message) {
     _canvas.drawFastHLine(20, _height - 24, 200, COLOR_SLATE);
     _canvas.setCursor(60, _height - 16);
     _canvas.print("BtnA: Shutter / Retry");
+
+    pushCanvas();
+}
+
+void DisplayUi::showCameraSelector(bool gr3Selected, uint8_t secondsRemaining, bool rememberedChoice) {
+    clear(COLOR_BG);
+
+    _canvas.setTextSize(1);
+    _canvas.setTextColor(COLOR_AMBER, COLOR_BG);
+    _canvas.setCursor(10, 8);
+    _canvas.print("SELECT CAMERA");
+    _canvas.setTextColor(COLOR_GRAY, COLOR_BG);
+    _canvas.setCursor(160, 8);
+    _canvas.print(rememberedChoice ? "LAST USED" : "FIRST BOOT");
+    _canvas.drawFastHLine(10, 23, _width - 20, COLOR_SLATE);
+
+    const int16_t cardY = 31;
+    const int16_t cardW = 104;
+    const int16_t cardH = 48;
+    const int16_t leftX = 10;
+    const int16_t rightX = 126;
+
+    auto drawChoice = [&](int16_t x, const char* generation, const char* family, bool selected) {
+        const uint16_t fill = selected ? COLOR_PANEL : COLOR_CARD;
+        const uint16_t border = selected ? COLOR_AMBER : COLOR_GRAPHITE;
+        _canvas.fillRoundRect(x, cardY, cardW, cardH, 6, fill);
+        _canvas.drawRoundRect(x, cardY, cardW, cardH, 6, border);
+        if (selected) {
+            _canvas.fillCircle(x + 10, cardY + 10, 3, COLOR_AMBER);
+        }
+        _canvas.setTextColor(selected ? COLOR_WHITE : COLOR_GRAY, fill);
+        _canvas.setTextSize(2);
+        _canvas.setCursor(x + 18, cardY + 9);
+        _canvas.print(generation);
+        _canvas.setTextSize(1);
+        _canvas.setCursor(x + 19, cardY + 31);
+        _canvas.print(family);
+    };
+
+    drawChoice(leftX, "GR III", "UUID profile", gr3Selected);
+    drawChoice(rightX, "GR IV", "Handle profile", !gr3Selected);
+
+    _canvas.setTextSize(1);
+    _canvas.setTextColor(COLOR_WHITE, COLOR_BG);
+    _canvas.setCursor(20, 91);
+    _canvas.print("Tap A: switch   Hold A: start");
+    _canvas.setTextColor(COLOR_GRAY, COLOR_BG);
+    const unsigned minutes = static_cast<unsigned>(secondsRemaining / 60);
+    const unsigned seconds = static_cast<unsigned>(secondsRemaining % 60);
+    _canvas.setCursor(48, 109);
+    _canvas.printf("Idle power off  %u:%02u", minutes, seconds);
 
     pushCanvas();
 }
@@ -279,8 +334,12 @@ void DisplayUi::drawOverlay(const String& wifiStatus,
     // Bottom-Left: Camera Model & Battery level icon
     _canvas.setTextColor(COLOR_WHITE);
     _canvas.setCursor(14, _height - 24);
-    if (model.length() > 0) {
-        _canvas.print(model.substring(0, 8));
+    if (model.indexOf("GR III") >= 0) {
+        _canvas.print("GR III");
+    } else if (model.indexOf("GR IV") >= 0) {
+        _canvas.print("GR IV");
+    } else if (model.length() > 0) {
+        _canvas.print(model.substring(0, 10));
     } else {
         _canvas.print("RICOH GR");
     }
@@ -347,7 +406,7 @@ void DisplayUi::drawStatusLines(const char* line1, const char* line2, const char
     }
 
     // Fixed rectangular viewfinder frame. The border intentionally stays the
-    // same graphite color; only the GR IV status dot reflects BLE state.
+    // same graphite color; only the active camera status dot reflects BLE state.
     const int16_t x = 8;
     const int16_t y = 6;
     const int16_t w = _width - 16;
@@ -380,7 +439,7 @@ void DisplayUi::drawStatusLines(const char* line1, const char* line2, const char
 
     _canvas.setTextSize(2);
     _canvas.setTextColor(COLOR_WHITE, COLOR_CARD);
-    const char* title = "GR IV";
+    const char* title = _cameraTitle.c_str();
     const int16_t titleW = static_cast<int16_t>(strlen(title) * 12);
     const int16_t titleX = static_cast<int16_t>((_width - titleW) / 2 - 4);
     _canvas.setCursor(titleX, y + 14);

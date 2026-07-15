@@ -21,6 +21,9 @@
   固件以 <strong>BLE 作为相机发现、配对、唤醒和控制入口</strong>，动态获取 Wi-Fi 参数，通过 HTTP API 在 StickS3 上极速流畅渲染 MJPEG 实时取景画面并支持遥控快门。
 </p>
 
+> [!WARNING]
+> **GR III Ver.2.00 适配分支说明（2026-07-15）**：已在一台 GR III Ver.2.00 上完成实验级完整 UI 验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 解码和 StickS3 屏幕实时取景均成功。约 20 分钟观察中累计处理超过 4,500 帧，并能从 LiveView/BLE 中断自动恢复。快门、电源状态语义、跨设备和更长时间稳定性仍未验证。默认 `universal-sticks3` 固件可在启动界面选择 GR III 或 GR IV，两种机型的配对与 Wi-Fi 缓存相互独立；步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
+
 > [!NOTE]
 > 正在寻找硬件通信协议和状态机细节？请阅读 [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) 了解整体架构，以及 [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) 了解 BLE 协议详情。
 
@@ -53,6 +56,15 @@ platformio run --target upload
 platformio run --target upload --upload-port COM6
 ```
 
+默认构建会生成同时包含 GR III 和 GR IV profile 的通用固件：
+
+```bash
+platformio run -e universal-sticks3 --target upload
+platformio device monitor --baud 115200
+```
+
+开机选择页中，短按 Button A 可切换 GR III / GR IV，长按 Button A 确认。固件不会自动进入高亮机型；连续 2 分钟无按键动作会自动关机。上次选择会被记住并在下次开机时默认高亮。首次配对 GR III 时，相机会显示六位码；在 USB 串口输入六位数字并回车。配对成功后，后续启动会复用绑定和独立的 GR III Wi-Fi 缓存。GR III 模式中的 Button A 快门目前有意禁用。
+
 ### 2. 首次扫描与安全配对
 1. 打开理光 GR 相机，并在菜单设置中启用 **蓝牙连接 (Bluetooth)**。
 2. 将 StickS3 上电，屏幕将显示扫描状态。它会自动搜寻以 `GR_` 开头的理光相机 BLE 广播。
@@ -71,6 +83,7 @@ platformio run --target upload --upload-port COM6
 
 | 实体按键 | 状态场景 | 触发行为描述 |
 | :--- | :--- | :--- |
+| **Button A** | 开机机型选择页 | 短按切换 GR III / GR IV；长按确认；连续 2 分钟无操作则自动关机。 |
 | **Button A** | 实时预览中 (`LIVEVIEW_RUNNING`) | 触发 BLE 自动对焦 (AF) 并进行抓拍 (写入 `ShootingFlavor=IMMEDIATE`) |
 | **Button A** | 防误唤醒休眠状态 (`CAMERA_SLEEP_GUARD`) | 手动清除 Guard 冷却，强行重建 BLE 连接栈并唤醒/重连相机 |
 | **Button B** | 任意状态下 (长按 3 秒) | 触发蓝牙配对重置：清除本地蓝牙配对信息与绑定关系，断开当前 Wi-Fi/BLE 连接，并重新进入 BLE 扫描配对模式 |
@@ -156,7 +169,8 @@ graph TD
 | :--- | :---: | :--- |
 | **RICOH GR IV HDF** | **已验证可用** | 固件核心开发和实机测试靶机，提供最完美的支持。 |
 | **RICOH GR IV** | **已验证可用** | 已完成 BLE 配对与重连、Wi-Fi 激活、LiveView 和 BLE AF 快门实机验证。 |
-| **RICOH GR III / GR IIIx** | **当前不可用** | BLE 交互时序与相机唤醒逻辑存在代际协议差异，非本固件设计支持目标。 |
+| **RICOH GR III Ver.2.00** | **实验 UI 可用** | 单机已验证认证配对/重连、UUID WLAN、缓存连接、HTTP LiveView、屏幕渲染及自动恢复；快门和电源状态仍禁用。 |
+| **RICOH GR IIIx** | **尚未验证** | 不从 GR III 结果推定兼容，需要独立实机证据。 |
 | **RICOH GR II** | **当前不可用** | 缺乏低功耗蓝牙 (BLE) 先行广播和按需激活 Wi-Fi AP 的交互链路。 |
 
 ---
@@ -164,6 +178,7 @@ graph TD
 ## 项目源码结构 (Project Structure)
 
 * [platformio.ini](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/platformio.ini) — PlatformIO 环境配置文件与依赖项管理
+* `src/ricoh_protocol_profile.h` — GR3/GR4 能力、配对模型和安全策略 profile；未验证能力在 GR III profile 中保持关闭
 * [src/main.cpp](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/src/main.cpp) — 硬件层及主循环初始化入口
 * [src/app/](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/src/app/) — 状态机管理
   * [AppController.cpp](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/src/app/AppController.cpp) / [AppController.h](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/src/app/AppController.h) — 状态调度中控

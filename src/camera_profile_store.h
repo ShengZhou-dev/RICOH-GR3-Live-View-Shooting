@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include "ricoh_protocol_profile.h"
+
 struct WifiCredential {
   String ssid;
   String passphrase;
@@ -25,6 +27,7 @@ struct CameraProfile {
 
 class CameraProfileStore {
 public:
+  void selectGeneration(RicohCameraGeneration generation);
   bool begin();
   bool load(CameraProfile& profile);
   bool save(const CameraProfile& profile);
@@ -37,5 +40,6 @@ public:
 
 private:
   Preferences _prefs;
+  const char* _namespace = nullptr;
   bool _begun = false;
 };

@@ -1,0 +1,166 @@
+# GR III Ver.2.00 protocol evidence
+
+This file separates upstream GR IV implementation details from GR III hardware
+evidence. No GR IV UUID, handle, payload, or state value may be copied into a
+GR III execution path merely because it exists upstream.
+
+## Evidence levels
+
+| Level | Meaning | Allowed use |
+|---|---|---|
+| E0 | discussion or unsupported claim | planning only |
+| E1 | traceable source/document, not verified on this camera | diagnostic candidate only |
+| E2 | read-only inventory/read on GR III Ver.2.00 | controlled read path |
+| E3 | controlled operation reproduced on this camera | opt-in experimental profile |
+| E4 | repeated regression across restarts/devices | default profile candidate |
+
+## Target
+
+| Field | Value |
+|---|---|
+| Camera | Ricoh GR III |
+| Camera firmware | Ver.2.00 |
+| StickS3 environments | `gr3-ble-inventory` / `gr3-wifi-probe` / `gr3-ble-wifi-probe` / `gr3-sticks3` |
+| Upstream reference | `sky18Dragon/RICOH-GR-Live-View-Shooting` |
+| Upstream baseline | `b74c29cc0830c7d76fed4fe81da113219e1cf0c8` |
+
+## Capability matrix
+
+Only identifiers captured from the target camera are promoted to E2. Secret
+values are never recorded in this file.
+
+| Capability | GR III status | Verified identity/value | Next evidence |
+|---|---|---|---|
+| BLE advertising identity | E2 | GR-style local name; full name/address redacted | repeat after camera restart |
+| Pairing/encryption | E3 | passkey entry; encrypted, authenticated, bonded connection; reconnect reused the bond | repeat across cold boots |
+| GATT service inventory | E2 | 9 services, 62 characteristics, 91 descriptors | repeat after camera restart |
+| Wi-Fi AP control | E3 | UUID-discovered Network Type accepted `0 -> 1 -> 0` | repeat after camera restart |
+| SSID/passphrase access | E3 | authenticated reads succeeded; only lengths were logged | repeat after bonded reconnect; never commit values |
+| Power/operation state | E0 / pending | — | safe reads correlated with camera UI state |
+| HTTP props | E3 | `/v1/props` returned model `RICOH GR III` and battery data | repeat after camera restart |
+| HTTP live-view | E3 | `/v1/liveview` supplied complete JPEG frames to the formal display pipeline | repeat across cameras and longer runs |
+| StickS3 display rendering | E3 | user visually confirmed GR III live image; logs confirmed decoded/pushed frames | repeat across power cycles and another camera |
+| Cached reconnect/recovery | E3 | authenticated BLE and cached Wi-Fi recovered LiveView after link/stream interruptions | repeat across cold boots |
+| AF/shutter | E0 / pending | — | only after operation semantics are confirmed |
+
+## Verified GR III WLAN GATT surface
+
+Captured from the target GR III Ver.2.00 on 2026-07-15. Handles are evidence
+for this firmware instance only; the implementation must discover by UUID.
+
+| Role | UUID | Handle | Properties | Evidence |
+|---|---|---:|---|---|
+| WLAN service | `f37f568f-9071-445d-a938-5441f2e82399` | `0x00EE`–`0x00F7` | — | E2 |
+| Network type | `9111cdd0-9f01-45c4-a2d4-e09e8fb0424d` | `0x00F0` | read, write, notify | E2 identity/property |
+| SSID | `90638e5a-e77d-409d-b550-78f7e1ca5ab4` | `0x00F3` | read, write | E2 identity/property |
+| Passphrase | `0f38279c-fe9e-461b-8596-81287e8c9a81` | `0x00F5` | read, write | E2 identity/property |
+| Channel | `51de6ebc-0f22-4357-87e4-b1fa1d385ab8` | `0x00F7` | read, write | E2 identity/property |
+
+The independently published reverse-engineering reference identifies the same
+UUIDs and documents Network Type as one signed byte (`0 = off`, `1 = AP`) and
+SSID/passphrase as UTF-8 strings. The target-camera experiment below promotes
+the exercised semantics to E3:
+
+- <https://github.com/dm-zharov/ricoh-gr-bluetooth-api/tree/main/wlan_control_command>
+
+## Experiment GR3-E2-001
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-15 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Diagnostic | `gr3-ble-inventory` |
+| Initial state | Camera on, Bluetooth enabled; Image Sync closed |
+| Result | scan, encrypted connection and metadata-only GATT inventory succeeded |
+| Connection | encrypted: yes; authenticated: no; initial connection reported bonded: no; MTU: 255 |
+| Inventory | 9 services; 62 characteristics; 91 descriptors |
+| Camera UI | user confirmed pairing succeeded |
+| Writes/value reads | none |
+| End marker | `GR3INV_END,status=ok,...,error=none` |
+| Evidence level | E2 |
+
+## Experiment GR3-E3-002
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-15 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Diagnostic | `gr3-ble-wifi-probe` |
+| Initial state | Camera on; Bluetooth pairing mode; Network Type read as `0` |
+| Pairing method | StickS3 advertised keyboard-only I/O; camera displayed a six-digit passkey; passkey entered over USB serial |
+| Security result | encrypted: yes; authenticated: yes; bonded: yes |
+| Credential read | succeeded; SSID length 9, passphrase length 8, channel 6; values not logged or persisted |
+| Controlled write | Network Type `0 -> 1`, then restored `1 -> 0` during cleanup |
+| Wi-Fi result | connected in 500 ms; DHCP gateway `192.168.0.1`; RSSI -43 dBm |
+| HTTP props | succeeded; model reported as `RICOH GR III`; battery field present |
+| HTTP live-view | succeeded; 3 complete JPEG frames; 111,584 bytes received; 0 dropped frames |
+| JPEG frame sizes | 36,734 / 36,227 / 38,422 bytes |
+| End marker | `GR3AUTO_END,status=ok,...,network_restored=1,error=none` |
+| Evidence level | E3 |
+
+The earlier display/confirm I/O declaration negotiated an encrypted but
+unauthenticated Just Works bond (`authenticated=0`). Reads of the protected
+WLAN characteristics then failed with ATT insufficient authentication. The
+GR III pairing profile must therefore use keyboard-input capability and must
+require all three states: encrypted, authenticated, and bonded.
+
+## Experiment GR3-E3-003
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-15 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | `gr3-sticks3` |
+| Profile | `gr3`; keyboard passkey input; authentication and bond required |
+| Initial reconnect | existing authenticated bond reused without a new passkey |
+| Wi-Fi | UUID WLAN activation; fresh values then isolated GR III NVS cache |
+| HTTP | `/v1/props` identified `RICOH GR III`; `/v1/liveview` opened successfully |
+| Display | JPEG frames decoded and pushed to the StickS3 canvas; user visually confirmed live camera image |
+| Observed rate | approximately 4.2–5.0 FPS |
+| Observation window | approximately 20 minutes |
+| Frame evidence | more than 4,500 cumulative MJPEG frames observed; dropped-frame counter remained 0 |
+| Recovery | LiveView/BLE interruptions were detected; BLE, Wi-Fi, HTTP and display recovered automatically |
+| Safety boundary | GR III shutter, power-state reads, operation-mode reads and power notifications disabled |
+| Evidence level | E3; one camera only, therefore not E4 |
+
+`0x213`/decimal `531` was observed during a GR III link interruption. Its
+GR IV power-off meaning is not promoted to GR III. The GR III profile treats
+it as generic link loss and immediately enters normal recovery.
+
+## Experiment GR3-E3-004
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-15 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | `universal-sticks3` |
+| Startup selector | GR III and GR IV cards displayed; short Button A switched the highlight and long Button A confirmed |
+| Idle behavior | selector did not auto-enter a profile; two-minute no-input power-off and countdown were user-confirmed |
+| Persistence | selected generation was saved and shown as the next boot's highlighted choice |
+| Profile isolation | selected GR III loaded the existing `ricoh_gr3` identity/Wi-Fi cache rather than the GR IV `ricoh2` namespace |
+| Dynamic UI | connection/status title and live-view model label displayed GR III instead of the former hard-coded GR IV title |
+| Reconnect | authenticated BLE bond, cached Wi-Fi, `/v1/props` and `/v1/liveview` recovered after selection |
+| Preview | user visually confirmed live camera image; observed serial stats remained near 4.6–4.8 FPS with 0 dropped frames |
+| Scope | universal firmware's GR III branch tested on one camera; GR IV selection branch not re-tested in this experiment |
+| Evidence level | E3; one camera only, therefore not E4 |
+
+## Experiment record template
+
+```text
+Evidence ID:
+Date:
+Camera model:
+Camera firmware:
+Project commit:
+Diagnostic environment:
+Camera initial state:
+Observed identity/properties:
+Observed result:
+Failure/timeout behavior:
+Redacted log file:
+Evidence level:
+Notes:
+```
+
+Do not commit Wi-Fi passwords, bond keys, session tokens, full BLE addresses,
+or packet captures containing reusable secrets.

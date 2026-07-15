@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <M5PM1.h>
+#include <Preferences.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
 
@@ -78,12 +79,23 @@ String lastStatusLine3;
 String lastStatusLine4;
 bool wifiCacheRefreshPending = false;
 uint32_t wifiCacheRefreshAfter = 0;
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+String pairingDigits;
+bool pairingPromptShown = false;
+#endif
 
 constexpr uint32_t STATUS_MIN_REDRAW_MS = 1500;
 constexpr bool DRAW_LIVE_OVERLAY = true;
+#ifdef RICOH_CAMERA_PROFILE_RUNTIME
+constexpr uint32_t CAMERA_SELECTOR_IDLE_TIMEOUT_MS = 120000;
+constexpr uint32_t CAMERA_SELECTOR_HOLD_MS = 900;
+constexpr const char* CAMERA_SELECTOR_NAMESPACE = "ricoh_select";
+constexpr const char* CAMERA_SELECTOR_KEY = "generation";
+#endif
 
 void requestManualCameraWake(const char* source);
 void resetBlePairingFromKey2();
+void shutdownStickS3();
 rvf::AppFlowActions makeAppFlowActions();
 
 bool beginStickPower() {
@@ -246,6 +258,91 @@ void waitForSerialConsole() {
   LOGI("BOOT", "%s", rvf::AppConfig::Ui::kBanner);
 }
 
+#ifdef RICOH_CAMERA_PROFILE_RUNTIME
+bool loadRememberedCameraGeneration(RicohCameraGeneration& generation) {
+  Preferences prefs;
+  if (!prefs.begin(CAMERA_SELECTOR_NAMESPACE, true)) {
+    return false;
+  }
+  const uint8_t raw = prefs.getUChar(CAMERA_SELECTOR_KEY, 0xFF);
+  prefs.end();
+  if (raw > static_cast<uint8_t>(RicohCameraGeneration::Gr4)) {
+    return false;
+  }
+  generation = static_cast<RicohCameraGeneration>(raw);
+  return true;
+}
+
+bool saveRememberedCameraGeneration(RicohCameraGeneration generation) {
+  Preferences prefs;
+  if (!prefs.begin(CAMERA_SELECTOR_NAMESPACE, false)) {
+    return false;
+  }
+  const size_t written = prefs.putUChar(CAMERA_SELECTOR_KEY, static_cast<uint8_t>(generation));
+  prefs.end();
+  return written == sizeof(uint8_t);
+}
+
+RicohCameraGeneration chooseCameraGenerationAtBoot() {
+  RicohCameraGeneration selected = defaultRicohCameraGeneration();
+  const bool rememberedChoice = loadRememberedCameraGeneration(selected);
+  uint32_t powerOffAt = millis() + CAMERA_SELECTOR_IDLE_TIMEOUT_MS;
+  uint32_t pressedSince = 0;
+  bool wasPressed = M5.BtnA.isPressed();
+  uint8_t lastSecondsRemaining = 0xFF;
+
+  while (true) {
+    M5.update();
+    const uint32_t now = millis();
+    const bool pressed = M5.BtnA.isPressed();
+
+    if (pressed && !wasPressed) {
+      pressedSince = now;
+      powerOffAt = now + CAMERA_SELECTOR_IDLE_TIMEOUT_MS;
+      lastSecondsRemaining = 0xFF;
+    } else if (pressed && pressedSince != 0 && (now - pressedSince) >= CAMERA_SELECTOR_HOLD_MS) {
+      break;
+    } else if (!pressed && wasPressed) {
+      if (pressedSince != 0 && (now - pressedSince) < CAMERA_SELECTOR_HOLD_MS) {
+        selected = selected == RicohCameraGeneration::Gr3
+                       ? RicohCameraGeneration::Gr4
+                       : RicohCameraGeneration::Gr3;
+        powerOffAt = now + CAMERA_SELECTOR_IDLE_TIMEOUT_MS;
+        lastSecondsRemaining = 0xFF;
+      }
+      pressedSince = 0;
+    }
+    wasPressed = pressed;
+
+    if (static_cast<int32_t>(now - powerOffAt) >= 0) {
+      Serial.println("Protocol selector: idle timeout; powering off");
+      shutdownStickS3();
+    }
+    const uint8_t secondsRemaining = static_cast<uint8_t>((powerOffAt - now + 999) / 1000);
+    if (secondsRemaining != lastSecondsRemaining) {
+      ui.showCameraSelector(selected == RicohCameraGeneration::Gr3,
+                            secondsRemaining,
+                            rememberedChoice);
+      lastSecondsRemaining = secondsRemaining;
+    }
+    delay(10);
+    yield();
+  }
+
+  while (M5.BtnA.isPressed()) {
+    M5.update();
+    delay(10);
+  }
+  selectRicohProtocolProfile(selected);
+  const bool saved = saveRememberedCameraGeneration(selected);
+  Serial.printf("Protocol selector: selected=%s remembered=%d saved=%d\n",
+                activeRicohProtocolProfile().id,
+                rememberedChoice ? 1 : 0,
+                saved ? 1 : 0);
+  return selected;
+}
+#endif
+
 void closeLiveView(const char* reason) {
   if (wifiPreview.isPreviewRunning()) {
     Serial.printf("LiveView: closing (%s)\n", reason != nullptr ? reason : "reset");
@@ -259,6 +356,26 @@ String preferredBleName() {
   }
   const std::string derivedName = deriveBleNameFromWifiSsid(cameraProfile.wifi.ssid.c_str());
   return String(derivedName.c_str());
+}
+
+String identifierForLog(const String& value, const char* redactedLabel) {
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+  (void)value;
+  return String(redactedLabel != nullptr ? redactedLabel : "<redacted>");
+#else
+  return value;
+#endif
+}
+
+String bleAddressForAppLog(const String& address) {
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+  if (address.length() >= 5) {
+    return String("xx:xx:xx:xx:") + address.substring(address.length() - 5);
+  }
+  return String("<redacted-ble>");
+#else
+  return address;
+#endif
 }
 
 bool timeReached(uint32_t deadlineMs) {
@@ -355,6 +472,15 @@ bool settleAndConsumeCameraPowerOffNotification(const char* source) {
 
 bool consumeCameraPowerOffDisconnect(const char* source) {
   const int reason = bleCamera.consumeDisconnectReason();
+  if (!activeRicohProtocolProfile().capabilities.powerState) {
+    if (reason != 0) {
+      Serial.printf("BLE: profile=%s treats disconnect reason=%d as generic link loss (%s)\n",
+                    activeRicohProtocolProfile().id,
+                    reason,
+                    source != nullptr ? source : "");
+    }
+    return false;
+  }
   if (!isCameraPowerOffDisconnectReason(reason)) {
     return false;
   }
@@ -365,6 +491,15 @@ bool consumeCameraPowerOffDisconnect(const char* source) {
 
 bool consumeCameraPowerOffDisconnectAfterReady(const char* source) {
   const int reason = bleCamera.consumeDisconnectReason();
+  if (!activeRicohProtocolProfile().capabilities.powerState) {
+    if (reason != 0) {
+      Serial.printf("BLE: profile=%s ignores unverified power meaning for disconnect reason=%d (%s)\n",
+                    activeRicohProtocolProfile().id,
+                    reason,
+                    source != nullptr ? source : "");
+    }
+    return false;
+  }
   if (!isCameraPowerOffDisconnectReason(reason)) {
     return false;
   }
@@ -428,8 +563,8 @@ void saveWifiCredentialCache(const char* source) {
     cameraProfile.wifi.cached = true;
     Serial.printf("WiFi cache: saved (%s) ssid='%s' bssid='%s' channel=%u freq=%u\n",
                   source != nullptr ? source : "update",
-                  cameraProfile.wifi.ssid.c_str(),
-                  cameraProfile.wifi.bssid.c_str(),
+                  identifierForLog(cameraProfile.wifi.ssid, "<redacted-ssid>").c_str(),
+                  identifierForLog(cameraProfile.wifi.bssid, "<redacted-bssid>").c_str(),
                   static_cast<unsigned>(cameraProfile.wifi.channel),
                   static_cast<unsigned>(cameraProfile.wifi.frequencyMhz));
   }
@@ -444,7 +579,7 @@ void saveConnectedWifiBssidToCache(const char* source) {
   if (connectedBssid.length() > 0 && connectedBssid != String("00:00:00:00:00:00")) {
     if (cameraProfile.wifi.bssid != connectedBssid) {
       Serial.printf("WiFi cache: learned BSSID '%s' from connection (%s)\n",
-                    connectedBssid.c_str(),
+                    identifierForLog(connectedBssid, "<redacted-bssid>").c_str(),
                     source != nullptr ? source : "connected");
     }
     cameraProfile.wifi.bssid = connectedBssid;
@@ -467,7 +602,7 @@ void applyBleWifiCredentials(const RicohBleWifiCredentials& credentials, const c
 
   Serial.printf("WiFi params: %s ssid='%s' channel=%u freq=%u changed=%d\n",
                 source != nullptr ? source : "BLE",
-                cameraProfile.wifi.ssid.c_str(),
+                identifierForLog(cameraProfile.wifi.ssid, "<redacted-ssid>").c_str(),
                 static_cast<unsigned>(cameraProfile.wifi.channel),
                 static_cast<unsigned>(cameraProfile.wifi.frequencyMhz),
                 changed ? 1 : 0);
@@ -519,12 +654,19 @@ void applyDefaultProfile() {
   wifiPreview.setEndpoint(cameraProfile.wifi.cameraIp.c_str(), GR_PORT);
 
   Serial.printf("Profile: camera='%s' ble='%s' ip='%s'\n",
-                cameraProfile.cameraName.c_str(),
-                cameraProfile.bleAddress.c_str(),
+                identifierForLog(cameraProfile.cameraName, "<ricoh-camera>").c_str(),
+                bleAddressForAppLog(cameraProfile.bleAddress).c_str(),
                 cameraProfile.wifi.cameraIp.c_str());
 }
 
 bool ensureCameraPowerReadyForWifi(const char* source) {
+  if (!activeRicohProtocolProfile().capabilities.powerState) {
+    cameraPowerState = RicohCameraPowerState::Unknown;
+    cameraOperationMode = RicohCameraOperationMode::Unknown;
+    Serial.printf("BLE: profile=%s skips unverified power and operation-mode reads\n",
+                  activeRicohProtocolProfile().id);
+    return true;
+  }
   if (!cameraPowerPolicy.requiresPowerCheck()) {
     return true;
   }
@@ -703,6 +845,9 @@ bool shouldDelayStoredIdentityPowerProbe(const RicohBleDeviceInfo& info, bool fi
 bool shouldBackoffAfterStoredIdentityConnectFailure(const RicohBleDeviceInfo& info,
                                                     const String& errorText,
                                                     bool firstBootPairing) {
+  if (!activeRicohProtocolProfile().capabilities.powerState) {
+    return false;
+  }
   if (firstBootPairing || !hasStoredBleIdentity()) {
     return false;
   }
@@ -737,6 +882,58 @@ void saveConnectedBleIdentity(const String& connectedName, const RicohBleDeviceI
 }
 
 bool serviceButtonsDuringBleOperation() {
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+  if (!ricohBle.pairingPasskeyRequested()) {
+    pairingPromptShown = false;
+    pairingDigits = String();
+  } else {
+    if (!pairingPromptShown) {
+      showStatusIfChanged("GR III pairing",
+                          "Enter camera code",
+                          "6 digits via USB",
+                          "Waiting...",
+                          true);
+      pairingPromptShown = true;
+    }
+
+    while (Serial.available()) {
+      const char c = static_cast<char>(Serial.read());
+      if (c == '\r' || c == '\n') {
+        if (pairingDigits.length() == 6) {
+          const uint32_t passkey = static_cast<uint32_t>(pairingDigits.toInt());
+          for (size_t i = 0; i < pairingDigits.length(); ++i) {
+            pairingDigits.setCharAt(i, '\0');
+          }
+          pairingDigits = String();
+          const bool accepted = ricohBle.submitPairingPasskey(passkey);
+          Serial.printf("PAIRING_CODE_SUBMITTED,status=%s,error=%s\n",
+                        accepted ? "ok" : "failed",
+                        accepted ? "none" : ricohBle.lastError().c_str());
+          showStatusIfChanged("GR III pairing",
+                              accepted ? "Code submitted" : "Code rejected",
+                              accepted ? "Authenticating..." : ricohBle.lastError(),
+                              "",
+                              true);
+        } else if (pairingDigits.length() > 0) {
+          pairingDigits = String();
+          Serial.println("PAIRING_CODE_INVALID,expected=6_decimal_digits");
+        }
+        continue;
+      }
+      if (c >= '0' && c <= '9' && pairingDigits.length() < 6) {
+        pairingDigits += c;
+      } else if (c == 0x08 || c == 0x7F) {
+        if (pairingDigits.length() > 0) {
+          pairingDigits.remove(pairingDigits.length() - 1);
+        }
+      } else if (c >= 0x20) {
+        pairingDigits = String();
+        Serial.println("PAIRING_CODE_INVALID,expected=6_decimal_digits");
+      }
+    }
+  }
+#endif
+
   const ButtonEvents events = buttons.poll();
   if (!events.resetPairing) {
     return false;
@@ -774,12 +971,12 @@ bool runBleDiscoveryAtBoot() {
     Serial.printf("BLE: no stored identity; pairing scan up to %u rounds\n", static_cast<unsigned>(attempts));
   } else if (setupCameraFlowActive) {
     Serial.printf("BLE: stored identity; setup quick scan preferred address='%s' name='%s'\n",
-                  cameraProfile.bleAddress.c_str(),
-                  preferredBleName().c_str());
+                  bleAddressForAppLog(cameraProfile.bleAddress).c_str(),
+                  identifierForLog(preferredBleName(), "<ricoh-camera>").c_str());
   } else {
     Serial.printf("BLE: stored identity; scanning preferred address='%s' name='%s'\n",
-                  cameraProfile.bleAddress.c_str(),
-                  preferredBleName().c_str());
+                  bleAddressForAppLog(cameraProfile.bleAddress).c_str(),
+                  identifierForLog(preferredBleName(), "<ricoh-camera>").c_str());
   }
 
   for (uint8_t attempt = 1; attempt <= attempts; ++attempt) {
@@ -803,14 +1000,14 @@ bool runBleDiscoveryAtBoot() {
       showStatusIfChanged("BLE not found", "Retrying...", "", "", true);
     } else if (!info.connectable) {
       Serial.printf("BLE: scan selected non-connectable candidate name='%s' addr=%s; retrying\n",
-                    info.name.c_str(),
-                    info.address.c_str());
+                    identifierForLog(info.name, "<ricoh-camera>").c_str(),
+                    bleAddressForAppLog(info.address).c_str());
       showStatusIfChanged("BLE not connectable", info.address, "Retrying...", "", true);
     } else if (!bleCandidateMatchesStoredIdentity(cameraProfile.bleAddress.c_str(), info.address.c_str())) {
       Serial.printf("BLE: ignoring non-stored camera addr=%s name='%s'; waiting for stored addr=%s\n",
-                    info.address.c_str(),
-                    info.name.c_str(),
-                    cameraProfile.bleAddress.c_str());
+                    bleAddressForAppLog(info.address).c_str(),
+                    identifierForLog(info.name, "<ricoh-camera>").c_str(),
+                    bleAddressForAppLog(cameraProfile.bleAddress).c_str());
       showStatusIfChanged("Waiting stored camera",
                           cameraProfile.cameraName,
                           cameraProfile.bleAddress,
@@ -819,8 +1016,8 @@ bool runBleDiscoveryAtBoot() {
     } else if (shouldDelayStoredIdentityPowerProbe(info, firstBootPairing)) {
       Serial.printf("BLE: skipping standby power probe for %lums addr=%s name='%s'\n",
                     static_cast<unsigned long>(cameraPowerProbeBackoffRemainingMs()),
-                    info.address.c_str(),
-                    info.name.c_str());
+                    bleAddressForAppLog(info.address).c_str(),
+                    identifierForLog(info.name, "<ricoh-camera>").c_str());
       showStatusIfChanged("Camera standby", "Waiting power on", "Auto scan active", preferredBleName(), true);
       // Waiting for the target camera's power-probe cooldown is not a failed
       // connection. Preserve the retry budget so a rebooting camera still gets
@@ -828,7 +1025,7 @@ bool runBleDiscoveryAtBoot() {
       --attempt;
     } else if (shouldSkipWeakStoredIdentityCandidate(info, firstBootPairing)) {
       Serial.printf("BLE: weak stored-address candidate addr=%s rssi=%d has_name=%d services=%d%d%d%d; waiting for camera power on\n",
-                    info.address.c_str(),
+                    bleAddressForAppLog(info.address).c_str(),
                     info.rssi,
                     info.name.length() > 0 ? 1 : 0,
                     info.hasInfoService ? 1 : 0,
@@ -857,15 +1054,20 @@ bool runBleDiscoveryAtBoot() {
         bondedFastSecurityAttempted = true;
       }
       options.securityWaitMs = useBondedFastSecurity
-                                 ? RICOH_BLE_BONDED_SECURITY_WAIT_MS
-                                 : RICOH_BLE_SECURITY_WAIT_MS;
+                                 ? activeRicohProtocolProfile().bondedSecurityWaitMs
+                                 : activeRicohProtocolProfile().firstPairingSecurityWaitMs;
       options.preConnectDelayMs = BLE_SCAN_TO_CONNECT_DELAY_MS;
       options.exchangeMtu = false;
+      options.requireAuthentication = activeRicohProtocolProfile().requireAuthentication;
+      options.requireBond = activeRicohProtocolProfile().requireBond;
 
-      Serial.printf("BLE: connect policy bonded=%d fast_security=%d security_wait=%lums\n",
+      Serial.printf("BLE: connect policy profile=%s bonded=%d fast_security=%d security_wait=%lums auth=%d bond=%d\n",
+                    activeRicohProtocolProfile().id,
                     bonded ? 1 : 0,
                     useBondedFastSecurity ? 1 : 0,
-                    static_cast<unsigned long>(options.securityWaitMs));
+                    static_cast<unsigned long>(options.securityWaitMs),
+                    options.requireAuthentication ? 1 : 0,
+                    options.requireBond ? 1 : 0);
 
       const rvf::Result connectResult = bleCamera.connectCamera(info, options);
       if (resetBlePairingIfRequested()) {
@@ -930,8 +1132,8 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
   wifiPreview.setEndpoint(cameraProfile.wifi.cameraIp.c_str(), GR_PORT);
   showStatusIfChanged("Connecting WiFi", cameraProfile.wifi.ssid, cameraProfile.wifi.cameraIp, "", forceStatus);
   Serial.printf("WiFi: connecting ssid='%s' bssid='%s' channel=%u freq=%u\n",
-                cameraProfile.wifi.ssid.c_str(),
-                cameraProfile.wifi.bssid.c_str(),
+                identifierForLog(cameraProfile.wifi.ssid, "<redacted-ssid>").c_str(),
+                identifierForLog(cameraProfile.wifi.bssid, "<redacted-bssid>").c_str(),
                 static_cast<unsigned>(cameraProfile.wifi.channel),
                 static_cast<unsigned>(cameraProfile.wifi.frequencyMhz));
 
@@ -1190,8 +1392,8 @@ bool connectCachedWifiFromProfileForController() {
     yield();
   }
   Serial.printf("WiFi cache: trying cached params ssid='%s' bssid='%s' channel=%u short_timeout=%lums\n",
-                cameraProfile.wifi.ssid.c_str(),
-                cameraProfile.wifi.bssid.c_str(),
+                identifierForLog(cameraProfile.wifi.ssid, "<redacted-ssid>").c_str(),
+                identifierForLog(cameraProfile.wifi.bssid, "<redacted-bssid>").c_str(),
                 static_cast<unsigned>(cameraProfile.wifi.channel),
                 static_cast<unsigned long>(WIFI_CACHED_CONNECT_TIMEOUT_MS));
   return connectWifiFromProfile(true, true, WIFI_CACHED_CONNECT_TIMEOUT_MS, false);
@@ -1469,6 +1671,16 @@ void handleButtons() {
   }
 
   if (command == rvf::UserCommand::Shoot) {
+    if (!activeRicohProtocolProfile().capabilities.shutter) {
+      Serial.printf("Button A: shutter disabled for unverified profile=%s\n",
+                    activeRicohProtocolProfile().id);
+      showStatusIfChanged("GR III LiveView",
+                          "Shutter disabled",
+                          "Protocol unverified",
+                          "Preview kept",
+                          true);
+      return;
+    }
     appController.handleUserCommand(makeAppFlowActions(), command);
   }
 }
@@ -1587,11 +1799,27 @@ void setup() {
   systemSupervisor.begin(millis());
 
   ui.begin();
-  ui.showBoot(rvf::AppConfig::Ui::kBootMessage);
-  waitForSerialConsole();
-
-  beginStickPower();
   buttons.begin();
+  waitForSerialConsole();
+  beginStickPower();
+#ifdef RICOH_CAMERA_PROFILE_RUNTIME
+  chooseCameraGenerationAtBoot();
+  profileStore.selectGeneration(activeRicohProtocolProfile().generation);
+#else
+  profileStore.selectGeneration(activeRicohProtocolProfile().generation);
+#endif
+  ui.setCameraTitle(activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3
+                        ? "GR III"
+                        : "GR IV");
+  ui.showBoot(activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3
+                  ? "GR III EXP booting..."
+                  : rvf::AppConfig::Ui::kBootMessage);
+  Serial.printf("Protocol: active profile=%s target='%s' wlan_uuid=%d power=%d shutter=%d\n",
+                activeRicohProtocolProfile().id,
+                activeRicohProtocolProfile().displayName,
+                activeRicohProtocolProfile().capabilities.wlanByUuid ? 1 : 0,
+                activeRicohProtocolProfile().capabilities.powerState ? 1 : 0,
+                activeRicohProtocolProfile().capabilities.shutter ? 1 : 0);
   ricohBle.setServiceCallback(serviceButtonsDuringBleOperation);
   decoder.begin();
   grWifi.begin();

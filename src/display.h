@@ -19,7 +19,9 @@ class DisplayUi {
 public:
     bool begin();
 
+    void setCameraTitle(const char* title);
     void showBoot(const char* message = nullptr);
+    void showCameraSelector(bool gr3Selected, uint8_t secondsRemaining, bool rememberedChoice);
     void showStatus(const char* line1, const char* line2, const char* line3, const char* line4);
     void showStatus(const String& line1, const String& line2, const String& line3, const String& line4);
     void showError(const char* message, const char* detail = nullptr);
@@ -43,6 +45,7 @@ private:
     int16_t _width = DISPLAY_WIDTH;
     int16_t _height = DISPLAY_HEIGHT;
     M5Canvas _canvas;
+    String _cameraTitle = "GR IV";
 
     void clear(uint16_t color = 0x0000);
     void drawStatusLines(const char* line1, const char* line2, const char* line3, const char* line4 = nullptr);

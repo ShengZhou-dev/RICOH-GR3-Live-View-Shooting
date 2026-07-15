@@ -12,6 +12,7 @@ void tearDown(void) {}
 
 #include "camera_identity.h"
 #include "mjpeg_stream.h"
+#include "ricoh_protocol_profile.h"
 #include "supervisor/SystemSupervisor.h"
 
 namespace {
@@ -167,6 +168,44 @@ void testBleCandidateMustMatchStoredIdentity() {
   TEST_ASSERT_FALSE(bleCandidateMatchesStoredIdentity("34:90:ea:cc:87:35", nullptr));
 }
 
+void testGr3ProfileKeepsUnverifiedOperationsDisabled() {
+  const RicohProtocolProfile& profile = ricohGr3ProtocolProfile();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(RicohCameraGeneration::Gr3),
+                        static_cast<int>(profile.generation));
+  TEST_ASSERT_EQUAL_STRING("gr3", profile.id);
+  TEST_ASSERT_TRUE(profile.requireAuthentication);
+  TEST_ASSERT_TRUE(profile.requireBond);
+  TEST_ASSERT_TRUE(profile.capabilities.wlanByUuid);
+  TEST_ASSERT_FALSE(profile.capabilities.powerState);
+  TEST_ASSERT_FALSE(profile.capabilities.operationMode);
+  TEST_ASSERT_FALSE(profile.capabilities.powerStateNotify);
+  TEST_ASSERT_FALSE(profile.capabilities.shutter);
+}
+
+void testGr4ProfilePreservesExistingCapabilities() {
+  const RicohProtocolProfile& profile = ricohGr4ProtocolProfile();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(RicohCameraGeneration::Gr4),
+                        static_cast<int>(profile.generation));
+  TEST_ASSERT_EQUAL_STRING("gr4", profile.id);
+  TEST_ASSERT_FALSE(profile.capabilities.wlanByUuid);
+  TEST_ASSERT_TRUE(profile.capabilities.powerState);
+  TEST_ASSERT_TRUE(profile.capabilities.operationMode);
+  TEST_ASSERT_TRUE(profile.capabilities.powerStateNotify);
+  TEST_ASSERT_TRUE(profile.capabilities.shutter);
+}
+
+void testRuntimeProtocolSelectionSwitchesActiveProfile() {
+  selectRicohProtocolProfile(RicohCameraGeneration::Gr3);
+  TEST_ASSERT_EQUAL_STRING("gr3", activeRicohProtocolProfile().id);
+  TEST_ASSERT_TRUE(activeRicohProtocolProfile().capabilities.wlanByUuid);
+
+  selectRicohProtocolProfile(RicohCameraGeneration::Gr4);
+  TEST_ASSERT_EQUAL_STRING("gr4", activeRicohProtocolProfile().id);
+  TEST_ASSERT_FALSE(activeRicohProtocolProfile().capabilities.wlanByUuid);
+
+  selectRicohProtocolProfile(defaultRicohCameraGeneration());
+}
+
 rvf::SystemHealthSnapshot healthyPreviewSnapshot() {
   rvf::SystemHealthSnapshot snapshot;
   snapshot.appState = rvf::AppState::PreviewRunning;
@@ -257,6 +296,9 @@ int main() {
   RUN_TEST(testRequiresBleAddressAndAddressTypeForDirectReconnect);
   RUN_TEST(testBleCandidateDiscoveryIsOpenWithoutStoredIdentity);
   RUN_TEST(testBleCandidateMustMatchStoredIdentity);
+  RUN_TEST(testGr3ProfileKeepsUnverifiedOperationsDisabled);
+  RUN_TEST(testGr4ProfilePreservesExistingCapabilities);
+  RUN_TEST(testRuntimeProtocolSelectionSwitchesActiveProfile);
   RUN_TEST(testSupervisorWaitsForIntervalAndIgnoresHealthyPreview);
   RUN_TEST(testSupervisorReportsPreviewClosed);
   RUN_TEST(testSupervisorIgnoresCameraSleepGuard);

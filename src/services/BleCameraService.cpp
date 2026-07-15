@@ -4,6 +4,19 @@
 
 namespace rvf {
 
+namespace {
+String serviceAddressForLog(const String& address) {
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+    if (address.length() >= 5) {
+        return String("xx:xx:xx:xx:") + address.substring(address.length() - 5);
+    }
+    return String("<redacted>");
+#else
+    return address;
+#endif
+}
+}  // namespace
+
 void BleCameraService::attach(RicohBleClient& client) {
     _client = &client;
 }
@@ -61,7 +74,7 @@ RicohBleDeviceInfo BleCameraService::scanCamera(const String& preferredAddress,
     RicohBleDeviceInfo info = _client->scanForCamera(preferredAddress, preferredName, scanSeconds);
     if (info.found) {
         LOGI("BLE", "camera candidate found addr=%s rssi=%d connectable=%d",
-             info.address.c_str(),
+             serviceAddressForLog(info.address).c_str(),
              info.rssi,
              info.connectable ? 1 : 0);
         publish(AppEventType::BleDeviceFound, info.rssi, "scanCamera");
@@ -92,7 +105,7 @@ Result BleCameraService::connectCamera(const RicohBleDeviceInfo& info, uint32_t 
         return Result::failure(ErrorCode::BleConnectFailed, _client->lastError());
     }
 
-    LOGI("BLE", "connected to camera addr=%s", info.address.c_str());
+    LOGI("BLE", "connected to camera addr=%s", serviceAddressForLog(info.address).c_str());
     publish(AppEventType::BleConnected, 0, "connectCamera");
     return Result::success();
 }
@@ -108,7 +121,7 @@ Result BleCameraService::connectCamera(const RicohBleDeviceInfo& info, const Ric
         return Result::failure(ErrorCode::BleConnectFailed, _client->lastError());
     }
 
-    LOGI("BLE", "connected to camera addr=%s", info.address.c_str());
+    LOGI("BLE", "connected to camera addr=%s", serviceAddressForLog(info.address).c_str());
     publish(AppEventType::BleConnected, 0, "connectCamera");
     return Result::success();
 }

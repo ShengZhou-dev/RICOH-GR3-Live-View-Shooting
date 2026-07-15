@@ -14,6 +14,7 @@
 #include <NimBLEConnInfo.h>
 #include <NimBLEDevice.h>
 #include <NimBLERemoteCharacteristic.h>
+#include <NimBLERemoteDescriptor.h>
 #include <NimBLERemoteService.h>
 #include <NimBLEScan.h>
 #include <NimBLEUUID.h>
@@ -28,6 +29,7 @@ extern "C" {
 #include "host/ble_gap.h"
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
+#include "host/ble_sm.h"
 #endif
 }
 
@@ -41,6 +43,11 @@ std::atomic<int> g_lastDisconnectReason{0};
 std::atomic<int> g_powerOffDisconnectReason{0};
 std::atomic<int> g_powerStateNotifyValue{-1};
 std::atomic<bool> g_powerOffNotifyPending{false};
+std::atomic<uint32_t> g_pairingPasskey{123456};
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+std::atomic<uint16_t> g_pendingPasskeyConnHandle{BLE_HS_CONN_HANDLE_NONE};
+std::atomic<bool> g_pairingPasskeyRequested{false};
+#endif
 RicohBleClient::ServiceCallback g_serviceCallback = nullptr;
 
 constexpr uint8_t RICOH_SHOOTING_FLAVOR_IMMEDIATE = 0x00;
@@ -111,6 +118,25 @@ const WlanParamHandle kWlanParamHandles[] = {
 String toUpperCopy(String value) {
   value.toUpperCase();
   return value;
+}
+
+String bleAddressForLog(const String& address) {
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+  if (address.length() >= 5) {
+    return String("xx:xx:xx:xx:") + address.substring(address.length() - 5);
+  }
+  return String("<redacted>");
+#else
+  return address;
+#endif
+}
+
+String bleNameForLog(const String& name) {
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+  return name.length() > 0 ? String("<ricoh-camera>") : String("<unnamed>");
+#else
+  return name;
+#endif
 }
 
 bool nameLooksLikeRicoh(const String& name) {
@@ -545,6 +571,10 @@ public:
 
   void onDisconnect(NimBLEClient*, int reason) override {
     g_lastDisconnectReason.store(reason);
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+    g_pendingPasskeyConnHandle.store(BLE_HS_CONN_HANDLE_NONE);
+    g_pairingPasskeyRequested.store(false);
+#endif
     if (isPowerOffDisconnectReason(reason)) {
       g_powerOffDisconnectReason.store(reason);
     }
@@ -552,35 +582,54 @@ public:
   }
 
   void onPassKeyEntry(NimBLEConnInfo& connInfo) override {
-    Serial.printf("BLE security: passkey requested by %s\n", connInfo.getAddress().toString().c_str());
-    NimBLEDevice::injectPassKey(connInfo, 123456);
+    const String address = bleAddressForLog(String(connInfo.getAddress().toString().c_str()));
+    Serial.printf("BLE security: passkey requested by %s\n", address.c_str());
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+    g_pendingPasskeyConnHandle.store(connInfo.getConnHandle());
+    g_pairingPasskeyRequested.store(true);
+    Serial.println("PAIRING_CODE_REQUIRED,source=camera_screen,digits=6,logged=0,compiled=0");
+#else
+    NimBLEDevice::injectPassKey(connInfo, g_pairingPasskey.load());
+#endif
   }
 
   uint32_t onPassKeyDisplay(NimBLEConnInfo&) override {
-    return 123456;
+    return g_pairingPasskey.load();
   }
 
   void onConfirmPasskey(NimBLEConnInfo& connInfo, uint32_t pin) override {
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+    Serial.println("BLE security: confirming displayed passkey");
+#else
     Serial.printf("BLE security: confirming passkey %06lu\n", static_cast<unsigned long>(pin));
+#endif
     NimBLEDevice::injectConfirmPasskey(connInfo, true);
   }
 
   void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
-    if (!connInfo.isEncrypted()) {
-      Serial.println("BLE security: authentication completed without encryption");
-    }
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+    g_pendingPasskeyConnHandle.store(BLE_HS_CONN_HANDLE_NONE);
+    g_pairingPasskeyRequested.store(false);
+#endif
+    Serial.printf("BLE security: complete encrypted=%u authenticated=%u bonded=%u\n",
+                  connInfo.isEncrypted() ? 1U : 0U,
+                  connInfo.isAuthenticated() ? 1U : 0U,
+                  connInfo.isBonded() ? 1U : 0U);
   }
 
 };
 
 RicohNimBleCallbacks g_callbacks;
 
-void configureRicohSecurity() {
+void configureRicohSecurity(const RicohProtocolProfile& profile) {
   NimBLEDevice::setSecurityAuth(true, true, true);
-  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
+  NimBLEDevice::setSecurityIOCap(
+      profile.pairingIo == RicohPairingIo::KeyboardInput
+          ? BLE_HS_IO_KEYBOARD_ONLY
+          : BLE_HS_IO_DISPLAY_YESNO);
   NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
   NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
-  NimBLEDevice::setSecurityPasskey(123456);
+  NimBLEDevice::setSecurityPasskey(g_pairingPasskey.load());
   NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RPA_PUBLIC_DEFAULT);
 }
 
@@ -801,7 +850,11 @@ bool writeCharacteristicValue(NimBLERemoteCharacteristic* characteristic,
   return true;
 }
 
-bool waitForEncryptedConnection(NimBLEClient* client, uint32_t timeoutMs, String& errorOut) {
+bool waitForSecurityState(NimBLEClient* client,
+                          uint32_t timeoutMs,
+                          bool requireAuthentication,
+                          bool requireBond,
+                          String& errorOut) {
   if (client == nullptr || !client->isConnected()) {
     errorOut = "BLE not connected";
     return false;
@@ -814,7 +867,9 @@ bool waitForEncryptedConnection(NimBLEClient* client, uint32_t timeoutMs, String
       return false;
     }
     NimBLEConnInfo info = client->getConnInfo();
-    if (info.isEncrypted()) {
+    if (info.isEncrypted() &&
+        (!requireAuthentication || info.isAuthenticated()) &&
+        (!requireBond || info.isBonded())) {
       errorOut = "";
       return true;
     }
@@ -822,7 +877,15 @@ bool waitForEncryptedConnection(NimBLEClient* client, uint32_t timeoutMs, String
     yield();
   }
 
-  errorOut = client->isConnected() ? "BLE security timeout" : "BLE lost during security";
+  if (!client->isConnected()) {
+    errorOut = "BLE lost during security";
+    return false;
+  }
+
+  const NimBLEConnInfo info = client->getConnInfo();
+  errorOut = String("BLE security timeout encrypted=") + (info.isEncrypted() ? "1" : "0") +
+             " authenticated=" + (info.isAuthenticated() ? "1" : "0") +
+             " bonded=" + (info.isBonded() ? "1" : "0");
   return false;
 }
 }  // namespace
@@ -834,12 +897,66 @@ void RicohBleClient::begin() {
 
   NimBLEDevice::init("RICOH-StickS3");
   NimBLEDevice::setPowerLevel(ESP_PWR_LVL_P9);
-  configureRicohSecurity();
-  NimBLEDevice::setCustomGapHandler(ricohGapEventHandler);
+  configureRicohSecurity(protocolProfile());
+  if (protocolProfile().capabilities.powerStateNotify) {
+    NimBLEDevice::setCustomGapHandler(ricohGapEventHandler);
+  }
   _begun = true;
   _lastError = "";
-  Serial.printf("BLE: NimBLE initialized (%s)\n", NimBLEDevice::getVersion());
+  Serial.printf("BLE: NimBLE initialized (%s) profile=%s\n",
+                NimBLEDevice::getVersion(),
+                protocolProfile().id);
 }
+
+const RicohProtocolProfile& RicohBleClient::protocolProfile() const {
+  return activeRicohProtocolProfile();
+}
+
+bool RicohBleClient::setPairingPasskey(uint32_t passkey) {
+  if (passkey > 999999) {
+    _lastError = "BLE pairing passkey must contain six decimal digits";
+    return false;
+  }
+  g_pairingPasskey.store(passkey);
+  if (_begun) {
+    NimBLEDevice::setSecurityPasskey(passkey);
+  }
+  _lastError = "";
+  return true;
+}
+
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+bool RicohBleClient::pairingPasskeyRequested() const {
+  return g_pairingPasskeyRequested.load();
+}
+
+bool RicohBleClient::submitPairingPasskey(uint32_t passkey) {
+  if (passkey > 999999) {
+    _lastError = "BLE pairing passkey must contain six decimal digits";
+    return false;
+  }
+
+  const uint16_t connHandle = g_pendingPasskeyConnHandle.load();
+  if (!g_pairingPasskeyRequested.load() || connHandle == BLE_HS_CONN_HANDLE_NONE) {
+    _lastError = "BLE pairing passkey was not requested";
+    return false;
+  }
+
+  ble_sm_io input{};
+  input.action = BLE_SM_IOACT_INPUT;
+  input.passkey = passkey;
+  const int rc = ble_sm_inject_io(connHandle, &input);
+  if (rc != 0) {
+    _lastError = String("BLE pairing passkey submit failed rc=") + rc;
+    return false;
+  }
+
+  g_pairingPasskeyRequested.store(false);
+  g_pendingPasskeyConnHandle.store(BLE_HS_CONN_HANDLE_NONE);
+  _lastError = "";
+  return true;
+}
+#endif
 
 void RicohBleClient::setServiceCallback(ServiceCallback callback) {
   g_serviceCallback = callback;
@@ -909,9 +1026,11 @@ RicohBleDeviceInfo RicohBleClient::scanForCamera(const String& preferredAddress,
     _lastError = "RICOH BLE not found";
   } else {
     _lastError = "";
+    const String logAddress = bleAddressForLog(best.address);
+    const String logName = bleNameForLog(best.name);
     Serial.printf("BLE: selected camera name='%s' addr=%s rssi=%d connectable=%d scan_ms=%lu%s\n",
-                  best.name.c_str(),
-                  best.address.c_str(),
+                  logName.c_str(),
+                  logAddress.c_str(),
                   best.rssi,
                   best.connectable ? 1 : 0,
                   static_cast<unsigned long>(millis() - startMs),
@@ -944,8 +1063,9 @@ bool RicohBleClient::connect(const RicohBleDeviceInfo& info, const RicohBleConne
     yield();
   }
 
+  const String logAddress = bleAddressForLog(info.address);
   Serial.printf("BLE: connect start addr=%s type=%u timeout=%lums mtu=%d pre_delay=%lums\n",
-                info.address.c_str(),
+                logAddress.c_str(),
                 static_cast<unsigned>(info.addressType),
                 static_cast<unsigned long>(options.timeoutMs),
                 options.exchangeMtu ? 1 : 0,
@@ -1011,7 +1131,11 @@ bool RicohBleClient::connect(const RicohBleDeviceInfo& info, const RicohBleConne
 
   String securityWaitError;
   const uint32_t securityWaitMs = options.securityWaitMs > 0 ? options.securityWaitMs : RICOH_BLE_SECURITY_WAIT_MS;
-  if (!waitForEncryptedConnection(client, securityWaitMs, securityWaitError)) {
+  if (!waitForSecurityState(client,
+                            securityWaitMs,
+                            options.requireAuthentication,
+                            options.requireBond,
+                            securityWaitError)) {
     _lastFailureResourceExhausted = false;
     _lastError = securityWaitError;
     Serial.printf("BLE: security wait failed after %lums total_ms=%lums: %s\n",
@@ -1024,7 +1148,11 @@ bool RicohBleClient::connect(const RicohBleDeviceInfo& info, const RicohBleConne
 
   _lastFailureResourceExhausted = false;
   _lastError = "";
-  Serial.printf("BLE: connected secure connect_ms=%lu security_ms=%lu total_ms=%lu\n",
+  const NimBLEConnInfo secureInfo = client->getConnInfo();
+  Serial.printf("BLE: connected secure encrypted=%u authenticated=%u bonded=%u connect_ms=%lu security_ms=%lu total_ms=%lu\n",
+                secureInfo.isEncrypted() ? 1U : 0U,
+                secureInfo.isAuthenticated() ? 1U : 0U,
+                secureInfo.isBonded() ? 1U : 0U,
                 static_cast<unsigned long>(securityStartMs - connectStartMs),
                 static_cast<unsigned long>(millis() - securityStartMs),
                 static_cast<unsigned long>(millis() - connectStartMs));
@@ -1046,11 +1174,288 @@ bool RicohBleClient::isConnected() const {
   return _connected && client != nullptr && client->isConnected();
 }
 
+#ifdef RICOH_ENABLE_GATT_INVENTORY
+bool RicohBleClient::dumpGattInventory(Print& output, RicohGattInventorySummary& summary) {
+  summary = RicohGattInventorySummary{};
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  const NimBLEConnInfo connection = client->getConnInfo();
+  output.printf("CONNECTION,encrypted=%u,authenticated=%u,bonded=%u,mtu=%u\n",
+                connection.isEncrypted() ? 1U : 0U,
+                connection.isAuthenticated() ? 1U : 0U,
+                connection.isBonded() ? 1U : 0U,
+                static_cast<unsigned>(connection.getMTU()));
+  output.println("GATT_COLUMNS,type,index,parent,uuid,handle_or_start,end_or_properties");
+
+  const std::vector<NimBLERemoteService*>& services = client->getServices(true);
+  for (size_t serviceIndex = 0; serviceIndex < services.size(); ++serviceIndex) {
+    if (!client->isConnected()) {
+      _lastError = "BLE disconnected during service discovery";
+      return false;
+    }
+
+    NimBLERemoteService* service = services[serviceIndex];
+    if (service == nullptr) {
+      continue;
+    }
+
+    const std::string serviceUuid = service->getUUID().toString();
+    output.printf("GATT,S,%u,-,%s,0x%04X,0x%04X\n",
+                  static_cast<unsigned>(serviceIndex),
+                  serviceUuid.c_str(),
+                  static_cast<unsigned>(service->getStartHandle()),
+                  static_cast<unsigned>(service->getEndHandle()));
+    ++summary.serviceCount;
+
+    const std::vector<NimBLERemoteCharacteristic*>& characteristics =
+        service->getCharacteristics(true);
+    for (size_t characteristicIndex = 0;
+         characteristicIndex < characteristics.size();
+         ++characteristicIndex) {
+      if (!client->isConnected()) {
+        _lastError = "BLE disconnected during characteristic discovery";
+        return false;
+      }
+
+      NimBLERemoteCharacteristic* characteristic = characteristics[characteristicIndex];
+      if (characteristic == nullptr) {
+        continue;
+      }
+
+      char properties[9] = {};
+      size_t propertyLength = 0;
+      if (characteristic->canRead()) {
+        properties[propertyLength++] = 'R';
+      }
+      if (characteristic->canWrite()) {
+        properties[propertyLength++] = 'W';
+      }
+      if (characteristic->canWriteNoResponse()) {
+        properties[propertyLength++] = 'w';
+      }
+      if (characteristic->canNotify()) {
+        properties[propertyLength++] = 'N';
+      }
+      if (characteristic->canIndicate()) {
+        properties[propertyLength++] = 'I';
+      }
+      if (characteristic->canBroadcast()) {
+        properties[propertyLength++] = 'B';
+      }
+      if (characteristic->canWriteSigned()) {
+        properties[propertyLength++] = 'S';
+      }
+      if (characteristic->hasExtendedProps()) {
+        properties[propertyLength++] = 'E';
+      }
+      properties[propertyLength] = '\0';
+
+      const std::string characteristicUuid = characteristic->getUUID().toString();
+      output.printf("GATT,C,%u,%u,%s,0x%04X,%s\n",
+                    static_cast<unsigned>(characteristicIndex),
+                    static_cast<unsigned>(serviceIndex),
+                    characteristicUuid.c_str(),
+                    static_cast<unsigned>(characteristic->getHandle()),
+                    properties);
+      ++summary.characteristicCount;
+
+      const std::vector<NimBLERemoteDescriptor*>& descriptors =
+          characteristic->getDescriptors(true);
+      for (size_t descriptorIndex = 0; descriptorIndex < descriptors.size(); ++descriptorIndex) {
+        NimBLERemoteDescriptor* descriptor = descriptors[descriptorIndex];
+        if (descriptor == nullptr) {
+          continue;
+        }
+        const std::string descriptorUuid = descriptor->getUUID().toString();
+        output.printf("GATT,D,%u,%u.%u,%s,0x%04X,-\n",
+                      static_cast<unsigned>(descriptorIndex),
+                      static_cast<unsigned>(serviceIndex),
+                      static_cast<unsigned>(characteristicIndex),
+                      descriptorUuid.c_str(),
+                      static_cast<unsigned>(descriptor->getHandle()));
+        ++summary.descriptorCount;
+      }
+    }
+  }
+
+  if (summary.serviceCount == 0) {
+    _lastError = String("GATT discovery returned no services; err=") + client->getLastError();
+    return false;
+  }
+
+  _lastError = "";
+  return true;
+}
+#endif
+
+#if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
+bool RicohBleClient::readGr3WifiProfile(RicohGr3WifiProfile& profile) {
+  profile = RicohGr3WifiProfile{};
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  NimBLERemoteService* service =
+      client->getService(NimBLEUUID(RICOH_BLE_GR3_WLAN_SERVICE_UUID));
+  if (service == nullptr) {
+    _lastError = "GR III WLAN service unavailable";
+    return false;
+  }
+
+  auto readByUuid = [&](const char* uuid,
+                        const char* label,
+                        std::vector<uint8_t>& value) -> bool {
+    NimBLERemoteCharacteristic* characteristic =
+        service->getCharacteristic(NimBLEUUID(uuid));
+    if (characteristic == nullptr || !characteristic->canRead()) {
+      _lastError = String("GR III ") + label + " characteristic is not readable";
+      return false;
+    }
+
+    String error;
+    if (!readHandleWithResponse(client, characteristic->getHandle(), value, error)) {
+      _lastError = String("GR III ") + label + " read failed: " + error;
+      return false;
+    }
+    if (value.empty()) {
+      _lastError = String("GR III ") + label + " read returned empty value";
+      return false;
+    }
+    return true;
+  };
+
+  auto exactText = [&](const std::vector<uint8_t>& value,
+                       const char* label,
+                       String& output) -> bool {
+    size_t length = value.size();
+    while (length > 0 && value[length - 1] == 0) {
+      --length;
+    }
+    if (length == 0) {
+      _lastError = String("GR III ") + label + " is empty";
+      return false;
+    }
+
+    output = String();
+    output.reserve(length);
+    for (size_t i = 0; i < length; ++i) {
+      const uint8_t byte = value[i];
+      if (byte == 0 || byte < 0x20 || byte > 0x7E) {
+        output = String();
+        _lastError = String("GR III ") + label + " is not printable ASCII";
+        return false;
+      }
+      output += static_cast<char>(byte);
+    }
+    return true;
+  };
+
+  std::vector<uint8_t> value;
+  if (!readByUuid(RICOH_BLE_GR3_NETWORK_TYPE_UUID, "network type", value)) {
+    return false;
+  }
+  profile.networkType = value[0];
+
+  if (!readByUuid(RICOH_BLE_GR3_WLAN_SSID_UUID, "SSID", value) ||
+      !exactText(value, "SSID", profile.ssid)) {
+    return false;
+  }
+  if (profile.ssid.length() > 32) {
+    _lastError = "GR III SSID length is invalid";
+    return false;
+  }
+
+  if (!readByUuid(RICOH_BLE_GR3_WLAN_PASSPHRASE_UUID, "passphrase", value) ||
+      !exactText(value, "passphrase", profile.passphrase)) {
+    return false;
+  }
+  if (profile.passphrase.length() < 8 || profile.passphrase.length() > 63) {
+    _lastError = "GR III passphrase length is invalid";
+    profile.passphrase = String();
+    return false;
+  }
+
+  if (!readByUuid(RICOH_BLE_GR3_WLAN_CHANNEL_UUID, "channel", value)) {
+    profile.passphrase = String();
+    return false;
+  }
+  profile.channel = value[0];
+  if (profile.channel < 1 || profile.channel > 14) {
+    _lastError = "GR III WLAN channel is invalid";
+    profile.passphrase = String();
+    return false;
+  }
+
+  profile.valid = true;
+  _lastError = "";
+  return true;
+}
+
+bool RicohBleClient::setGr3NetworkType(uint8_t networkType) {
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+  if (networkType != RICOH_BLE_GR3_NETWORK_OFF_VALUE &&
+      networkType != RICOH_BLE_GR3_NETWORK_AP_VALUE) {
+    _lastError = "GR III network type is outside the controlled probe range";
+    return false;
+  }
+
+  NimBLERemoteService* service =
+      client->getService(NimBLEUUID(RICOH_BLE_GR3_WLAN_SERVICE_UUID));
+  if (service == nullptr) {
+    _lastError = "GR III WLAN service unavailable";
+    return false;
+  }
+  NimBLERemoteCharacteristic* characteristic =
+      service->getCharacteristic(NimBLEUUID(RICOH_BLE_GR3_NETWORK_TYPE_UUID));
+  if (characteristic == nullptr || !characteristic->canWrite()) {
+    _lastError = "GR III network type characteristic is not writable";
+    return false;
+  }
+
+  String error;
+  if (!writeCharacteristicValue(characteristic,
+                                &networkType,
+                                sizeof(networkType),
+                                "GR III network type",
+                                error)) {
+    _lastError = error;
+    return false;
+  }
+
+  _lastError = "";
+  return true;
+}
+#endif
+
 bool RicohBleClient::shutterReady() const {
-  return isConnected();
+  return supportsShutter() && isConnected();
+}
+
+bool RicohBleClient::supportsShutter() const {
+  return protocolProfile().capabilities.shutter;
 }
 
 bool RicohBleClient::openWifi() {
+#if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
+  if (protocolProfile().capabilities.wlanByUuid) {
+    const bool opened = setGr3NetworkType(RICOH_BLE_GR3_NETWORK_AP_VALUE);
+    if (opened) {
+      Serial.println("BLE: GR III Wi-Fi AP requested by UUID");
+    }
+    return opened;
+  }
+#endif
+
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
   if (!isConnected() || client == nullptr) {
     _lastError = "BLE not connected";
@@ -1072,6 +1477,10 @@ bool RicohBleClient::openWifi() {
 bool RicohBleClient::readPowerState(RicohCameraPowerState& state) {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
   state = RicohCameraPowerState::Unknown;
+  if (!protocolProfile().capabilities.powerState) {
+    _lastError = String("BLE power state is not verified for profile ") + protocolProfile().id;
+    return false;
+  }
   if (!isConnected() || client == nullptr) {
     _lastError = "BLE not connected";
     return false;
@@ -1110,6 +1519,10 @@ bool RicohBleClient::readPowerState(RicohCameraPowerState& state) {
 bool RicohBleClient::readOperationMode(RicohCameraOperationMode& mode) {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
   mode = RicohCameraOperationMode::Unknown;
+  if (!protocolProfile().capabilities.operationMode) {
+    _lastError = String("BLE operation mode is not verified for profile ") + protocolProfile().id;
+    return false;
+  }
   if (!isConnected() || client == nullptr) {
     _lastError = "BLE not connected";
     return false;
@@ -1163,6 +1576,10 @@ bool RicohBleClient::readOperationMode(RicohCameraOperationMode& mode) {
 
 bool RicohBleClient::enablePowerStateNotify() {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!protocolProfile().capabilities.powerStateNotify) {
+    _lastError = String("BLE power notify is not verified for profile ") + protocolProfile().id;
+    return false;
+  }
   if (!isConnected() || client == nullptr) {
     _lastError = "BLE not connected";
     return false;
@@ -1181,6 +1598,10 @@ bool RicohBleClient::enablePowerStateNotify() {
 }
 
 bool RicohBleClient::consumePowerOffNotification() {
+  if (!protocolProfile().capabilities.powerStateNotify) {
+    g_powerOffNotifyPending.store(false);
+    return false;
+  }
   return g_powerOffNotifyPending.exchange(false);
 }
 
@@ -1191,6 +1612,37 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
     _lastError = "BLE not connected";
     return false;
   }
+
+#if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
+  if (protocolProfile().capabilities.wlanByUuid) {
+    const uint32_t startMs = millis();
+    do {
+      RicohGr3WifiProfile profile;
+      if (readGr3WifiProfile(profile) && profile.valid) {
+        credentials.valid = true;
+        credentials.encryptedPassphrase = false;
+        credentials.securityType = 1;
+        credentials.channel = profile.channel;
+        credentials.ssid = profile.ssid;
+        credentials.passphrase = profile.passphrase;
+        _lastError = "";
+        Serial.printf("BLE: GR III Wi-Fi parameters received ssid_length=%u passphrase_length=%u channel=%u wait_ms=%lu\n",
+                      static_cast<unsigned>(credentials.ssid.length()),
+                      static_cast<unsigned>(credentials.passphrase.length()),
+                      static_cast<unsigned>(credentials.channel),
+                      static_cast<unsigned long>(millis() - startMs));
+        return true;
+      }
+      if (!isConnected() || !client->isConnected()) {
+        _lastError = "BLE lost while waiting GR III WiFi params";
+        return false;
+      }
+      delay(RICOH_BLE_WIFI_CREDENTIAL_POLL_MS);
+      yield();
+    } while (millis() - startMs < timeoutMs);
+    return false;
+  }
+#endif
 
   const uint32_t startMs = millis();
   while (millis() - startMs < timeoutMs) {
@@ -1238,6 +1690,10 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
 
 bool RicohBleClient::shoot(bool autofocus) {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!supportsShutter()) {
+    _lastError = String("BLE shutter is not verified for profile ") + protocolProfile().id;
+    return false;
+  }
   if (!isConnected() || client == nullptr) {
     _lastError = "BLE not connected";
     return false;

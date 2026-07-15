@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "ricoh_protocol_profile.h"
+
 struct RicohBleDeviceInfo {
   bool found = false;
   String name;
@@ -31,6 +33,8 @@ struct RicohBleConnectOptions {
   uint32_t securityWaitMs = 0;
   uint32_t preConnectDelayMs = 0;
   bool exchangeMtu = true;
+  bool requireAuthentication = false;
+  bool requireBond = false;
 };
 
 enum class RicohCameraPowerState {
@@ -48,18 +52,50 @@ enum class RicohCameraOperationMode {
   PowerOffTransfer,
 };
 
+#ifdef RICOH_ENABLE_GATT_INVENTORY
+struct RicohGattInventorySummary {
+  uint16_t serviceCount = 0;
+  uint16_t characteristicCount = 0;
+  uint16_t descriptorCount = 0;
+};
+#endif
+
+#if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
+struct RicohGr3WifiProfile {
+  bool valid = false;
+  uint8_t networkType = 0xFF;
+  uint8_t channel = 0;
+  String ssid;
+  String passphrase;
+};
+#endif
+
 class RicohBleClient {
 public:
   using ServiceCallback = bool (*)();
 
   void begin();
+  const RicohProtocolProfile& protocolProfile() const;
+  bool setPairingPasskey(uint32_t passkey);
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+  bool pairingPasskeyRequested() const;
+  bool submitPairingPasskey(uint32_t passkey);
+#endif
   void setServiceCallback(ServiceCallback callback);
   RicohBleDeviceInfo scanForCamera(const String& preferredAddress, const String& preferredName, uint32_t scanSeconds);
   bool connect(const RicohBleDeviceInfo& info, uint32_t timeoutMs);
   bool connect(const RicohBleDeviceInfo& info, const RicohBleConnectOptions& options);
   bool isBonded(const RicohBleDeviceInfo& info);
   bool isConnected() const;
+#ifdef RICOH_ENABLE_GATT_INVENTORY
+  bool dumpGattInventory(Print& output, RicohGattInventorySummary& summary);
+#endif
+#if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
+  bool readGr3WifiProfile(RicohGr3WifiProfile& profile);
+  bool setGr3NetworkType(uint8_t networkType);
+#endif
   bool shutterReady() const;
+  bool supportsShutter() const;
   bool shoot(bool autofocus = true);
   bool openWifi();
   bool readPowerState(RicohCameraPowerState& state);
