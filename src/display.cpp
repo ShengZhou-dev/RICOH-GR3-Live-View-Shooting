@@ -95,6 +95,10 @@ void DisplayUi::setCameraTitle(const char* title) {
     _cameraTitle = safeText(title, "RICOH GR");
 }
 
+void DisplayUi::setStickBatteryLevel(int32_t level) {
+    _stickBatteryLevel = (level >= 0 && level <= 100) ? level : -1;
+}
+
 void DisplayUi::showBoot(const char* message) {
     clear(COLOR_BG);
 
@@ -167,8 +171,9 @@ void DisplayUi::showCameraSelector(bool gr3Selected, uint8_t secondsRemaining, b
     _canvas.setCursor(10, 8);
     _canvas.print("SELECT CAMERA");
     _canvas.setTextColor(COLOR_GRAY, COLOR_BG);
-    _canvas.setCursor(160, 8);
-    _canvas.print(rememberedChoice ? "LAST USED" : "FIRST BOOT");
+    _canvas.setCursor(128, 8);
+    _canvas.print(rememberedChoice ? "LAST" : "NEW");
+    drawStickBatteryText(_width - 10, 8, COLOR_WHITE, COLOR_BG);
     _canvas.drawFastHLine(10, 23, _width - 20, COLOR_SLATE);
 
     const int16_t cardY = 31;
@@ -356,6 +361,7 @@ void DisplayUi::drawOverlay(const String& wifiStatus,
     _canvas.setTextColor(droppedFrames == 0 ? COLOR_WHITE : COLOR_YELLOW);
     _canvas.setCursor(_width - (strlen(statsText) * 6) - 14, 6);
     _canvas.print(statsText);
+    drawStickBatteryText(_width - 14, 18, COLOR_WHITE, COLOR_DARK);
 }
 
 int16_t DisplayUi::width() const {
@@ -368,6 +374,19 @@ int16_t DisplayUi::height() const {
 
 void DisplayUi::clear(uint16_t color) {
     _canvas.fillScreen(color);
+}
+
+void DisplayUi::drawStickBatteryText(int16_t rightX, int16_t y, uint16_t color, uint16_t background) {
+    char text[12];
+    if (_stickBatteryLevel >= 0 && _stickBatteryLevel <= 100) {
+        snprintf(text, sizeof(text), "STK %ld%%", static_cast<long>(_stickBatteryLevel));
+    } else {
+        snprintf(text, sizeof(text), "STK --%%");
+    }
+    _canvas.setTextSize(1);
+    _canvas.setTextColor(color, background);
+    _canvas.setCursor(rightX - static_cast<int16_t>(strlen(text) * 6), y);
+    _canvas.print(text);
 }
 
 void DisplayUi::drawStatusLines(const char* line1, const char* line2, const char* line3, const char* line4) {
@@ -445,6 +464,7 @@ void DisplayUi::drawStatusLines(const char* line1, const char* line2, const char
     _canvas.setCursor(titleX, y + 14);
     _canvas.print(title);
     _canvas.fillCircle(titleX + titleW + 11, y + 21, 4, bleConnected ? COLOR_GREEN : COLOR_RED);
+    drawStickBatteryText(x + w - 8, y + 8, COLOR_WHITE, COLOR_CARD);
 
     _canvas.setTextSize(2);
     const int16_t statusW = static_cast<int16_t>(strlen(bleStatus) * 12);

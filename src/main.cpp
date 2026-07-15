@@ -73,6 +73,8 @@ uint32_t fpsWindowStart = 0;
 uint32_t fpsWindowFrames = 0;
 float currentFps = 0.0f;
 uint32_t lastStatusDrawAt = 0;
+int32_t stickBatteryLevel = -1;
+uint32_t lastStickBatteryReadAt = 0;
 String lastStatusLine1;
 String lastStatusLine2;
 String lastStatusLine3;
@@ -85,6 +87,7 @@ bool pairingPromptShown = false;
 #endif
 
 constexpr uint32_t STATUS_MIN_REDRAW_MS = 1500;
+constexpr uint32_t STICK_BATTERY_REFRESH_MS = 60000;
 constexpr bool DRAW_LIVE_OVERLAY = true;
 #ifdef RICOH_CAMERA_PROFILE_RUNTIME
 constexpr uint32_t CAMERA_SELECTOR_IDLE_TIMEOUT_MS = 120000;
@@ -258,6 +261,31 @@ void waitForSerialConsole() {
   LOGI("BOOT", "%s", rvf::AppConfig::Ui::kBanner);
 }
 
+void refreshStickBatteryLevelIfDue(bool force = false) {
+  const uint32_t now = millis();
+  if (!force && lastStickBatteryReadAt != 0 &&
+      (now - lastStickBatteryReadAt) < STICK_BATTERY_REFRESH_MS) {
+    return;
+  }
+  lastStickBatteryReadAt = now;
+
+  const int32_t level = M5.Power.getBatteryLevel();
+  if (level < 0 || level > 100) {
+    if (stickBatteryLevel < 0) {
+      ui.setStickBatteryLevel(-1);
+    }
+    Serial.printf("Stick battery: read unavailable value=%ld\n", static_cast<long>(level));
+    return;
+  }
+  if (level != stickBatteryLevel) {
+    Serial.printf("Stick battery: level=%ld%%\n", static_cast<long>(level));
+    lastStatusLine1 = String();
+    lastStatusDrawAt = 0;
+  }
+  stickBatteryLevel = level;
+  ui.setStickBatteryLevel(level);
+}
+
 #ifdef RICOH_CAMERA_PROFILE_RUNTIME
 bool loadRememberedCameraGeneration(RicohCameraGeneration& generation) {
   Preferences prefs;
@@ -293,6 +321,7 @@ RicohCameraGeneration chooseCameraGenerationAtBoot() {
 
   while (true) {
     M5.update();
+    refreshStickBatteryLevelIfDue();
     const uint32_t now = millis();
     const bool pressed = M5.BtnA.isPressed();
 
@@ -1788,6 +1817,7 @@ void runAppTick() {
   if (tickPlan.updateStatusUi) {
     updateStatusUiIfDue();
   }
+  refreshStickBatteryLevelIfDue();
   delay(1);
 }
 
@@ -1802,6 +1832,7 @@ void setup() {
   buttons.begin();
   waitForSerialConsole();
   beginStickPower();
+  refreshStickBatteryLevelIfDue(true);
 #ifdef RICOH_CAMERA_PROFILE_RUNTIME
   chooseCameraGenerationAtBoot();
   profileStore.selectGeneration(activeRicohProtocolProfile().generation);
