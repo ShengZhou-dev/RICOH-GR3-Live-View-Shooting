@@ -39,7 +39,51 @@ Before starting or pressing Button A to retry:
 BLE addresses are masked in this build. Characteristic values, Wi-Fi
 credentials, and bond keys are never printed.
 
-## 2. Manual Wi-Fi/live-view probe
+## 2. Read-only control-surface probe
+
+The `gr3-control-probe` environment checks externally documented GR III
+candidate UUIDs against the target camera. It reads only Camera Power and
+Operation Mode, records characteristic properties, and checks whether the
+Shooting Operation Request exists and is writable. It performs no GATT writes
+and cannot trigger the shutter. Existing BLE bonds are preserved.
+
+```bash
+pio run -e gr3-control-probe
+pio run -e gr3-control-probe --target upload
+pio device monitor --baud 115200
+```
+
+Before running, turn the camera on, enable Bluetooth, and close Image Sync. A
+previously bonded camera should reconnect without another code. If the camera
+does request a new code, enter the six digits shown on the camera over USB
+serial. Retain only the redacted `GR3CTRL_BEGIN` through `GR3CTRL_END` output.
+
+The UUID candidates come from the independent
+[`ricoh-gr-bluetooth-api`](https://github.com/dm-zharov/ricoh-gr-bluetooth-api)
+reverse-engineering reference. They remain disabled in the normal GR III
+profile until this target-camera probe supplies local evidence.
+
+## 3. Controlled one-shot probe
+
+Run `gr3-shutter-probe` only after the read-only control probe has confirmed
+the target surface. This diagnostic never takes a photo automatically. It
+requires a fresh Camera Power value of `1`, a fresh Operation Mode value of
+`0`, a writable Operation Request, and a continuous two-second Button A hold.
+It permits only one AF capture write per boot and does not write the GR IV
+Shooting Flavor pre-command.
+
+```bash
+pio run -e gr3-shutter-probe
+pio run -e gr3-shutter-probe --target upload
+pio device monitor --baud 115200
+```
+
+Point the camera at a safe test scene and return it to the normal capture view.
+If the StickS3 shows `ARMED`, hold Button A for two seconds. Confirm both the
+physical shutter response and whether a new image was saved. Power-cycle the
+StickS3 before any retry so each boot remains a single-attempt experiment.
+
+## 4. Manual Wi-Fi/live-view probe
 
 ### Safety boundary
 
@@ -70,7 +114,7 @@ Test procedure:
 
 If the prompt was missed, press Button A to restart the probe.
 
-## 3. Automatic BLE/Wi-Fi/live-view probe
+## 5. Automatic BLE/Wi-Fi/live-view probe
 
 The `gr3-ble-wifi-probe` environment exercises only the GR III WLAN UUIDs
 captured from the target camera. It discovers characteristics by UUID, requires
@@ -96,7 +140,7 @@ The StickS3 must advertise keyboard-input I/O capability. A display/confirm
 capability can negotiate a Just Works bond that is encrypted but not
 authenticated; the GR III then rejects protected WLAN reads.
 
-## 4. Experimental full-screen firmware
+## 6. Experimental full-screen firmware
 
 `universal-sticks3` is the default user firmware. Its startup screen selects
 GR III or GR IV before BLE is initialized. Short-press Button A to move the
@@ -129,7 +173,8 @@ Safety boundary:
 
 - WLAN activation and credential reads use only the E3-verified GR III UUIDs;
 - power-state, operation-mode and power-notification semantics are disabled;
-- Button A shows a disabled message and does not send a shutter write;
+- Button A sends the E3-verified GR III Operation Request without the GR IV
+  Shooting Flavor pre-write;
 - full BLE addresses and Wi-Fi identifiers are redacted in this environment's
   serial logs.
 
@@ -138,6 +183,8 @@ Safety boundary:
 | Result | Meaning | Next action |
 |---|---|---|
 | `GR3INV_END,status=ok` | GATT metadata captured | compare with GR IV and register GR III E2 evidence |
+| `GR3CTRL_END,status=ok` | candidate control surface checked without writes | correlate state reads, then prepare a separately gated shutter probe |
+| `GR3SHUTTER_END,status=write_ok` | one guarded Operation Request write completed | confirm physical capture and saved image before enabling the GR III profile |
 | `scan_failed` | camera not advertised/recognized | verify camera Bluetooth state and advertising name |
 | `connect_failed` | connection, pairing, or encryption failed | inspect camera prompt and security log |
 | `GR3WIFI_END,status=ok` | HTTP live-view and at least one JPEG frame work | reuse upstream Wi-Fi/MJPEG path |

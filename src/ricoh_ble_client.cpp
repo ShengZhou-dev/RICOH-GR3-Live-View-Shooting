@@ -1292,6 +1292,146 @@ bool RicohBleClient::dumpGattInventory(Print& output, RicohGattInventorySummary&
 }
 #endif
 
+#ifdef RICOH_ENABLE_GR3_CONTROL_PROBE
+bool RicohBleClient::probeGr3ControlSurface(RicohGr3ControlProbeResult& result) {
+  result = RicohGr3ControlProbeResult{};
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  NimBLERemoteService* cameraService =
+      client->getService(NimBLEUUID(RICOH_BLE_CAMERA_SERVICE_UUID));
+  result.cameraServicePresent = cameraService != nullptr;
+  if (cameraService != nullptr) {
+    NimBLERemoteCharacteristic* cameraPower =
+        cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_CAMERA_POWER_UUID));
+    result.cameraPowerPresent = cameraPower != nullptr;
+    if (cameraPower != nullptr) {
+      result.cameraPowerReadable = cameraPower->canRead();
+      result.cameraPowerWritable = cameraPower->canWrite();
+      result.cameraPowerNotifiable = cameraPower->canNotify();
+      if (result.cameraPowerReadable) {
+        std::vector<uint8_t> value;
+        String readError;
+        if (readHandleWithResponse(client, cameraPower->getHandle(), value, readError) &&
+            value.size() == 1) {
+          result.cameraPowerValue = value[0];
+          result.cameraPowerValueValid = true;
+        } else {
+          Serial.printf("GR3CTRL_READ_WARNING,field=camera_power,error=%s\n",
+                        readError.length() > 0 ? readError.c_str() : "unexpected_length");
+        }
+      }
+    }
+
+    NimBLERemoteCharacteristic* operationMode =
+        cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_OPERATION_MODE_UUID));
+    result.operationModePresent = operationMode != nullptr;
+    if (operationMode != nullptr) {
+      result.operationModeReadable = operationMode->canRead();
+      result.operationModeWritable = operationMode->canWrite();
+      result.operationModeNotifiable = operationMode->canNotify();
+      if (result.operationModeReadable) {
+        std::vector<uint8_t> value;
+        String readError;
+        if (readHandleWithResponse(client, operationMode->getHandle(), value, readError) &&
+            value.size() == 1) {
+          result.operationModeValue = value[0];
+          result.operationModeValueValid = true;
+        } else {
+          Serial.printf("GR3CTRL_READ_WARNING,field=operation_mode,error=%s\n",
+                        readError.length() > 0 ? readError.c_str() : "unexpected_length");
+        }
+      }
+    }
+  }
+
+  NimBLERemoteService* shootingService =
+      client->getService(NimBLEUUID(RICOH_BLE_SHOOTING_SERVICE_UUID));
+  result.shootingServicePresent = shootingService != nullptr;
+  if (shootingService != nullptr) {
+    NimBLERemoteCharacteristic* operationRequest =
+        shootingService->getCharacteristic(NimBLEUUID(RICOH_BLE_OPERATION_REQUEST_UUID));
+    result.operationRequestPresent = operationRequest != nullptr;
+    result.operationRequestWritable =
+        operationRequest != nullptr && operationRequest->canWrite();
+
+    NimBLERemoteCharacteristic* shootingFlavor =
+        shootingService->getCharacteristic(NimBLEUUID(RICOH_BLE_SHOOTING_FLAVOR_UUID));
+    result.shootingFlavorPresent = shootingFlavor != nullptr;
+    result.shootingFlavorWritable = shootingFlavor != nullptr && shootingFlavor->canWrite();
+  }
+
+  _lastError = "";
+  return true;
+}
+#endif
+
+#ifdef RICOH_ENABLE_GR3_SHUTTER_PROBE
+bool RicohBleClient::shootGr3Probe(bool autofocus) {
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  // The diagnostic must never write unless a fresh read proves that this GR
+  // III is powered on and explicitly in Capture mode.
+  RicohGr3ControlProbeResult state;
+  if (!probeGr3ControlSurface(state)) {
+    return false;
+  }
+  if (!state.cameraPowerValueValid || state.cameraPowerValue != 0x01) {
+    _lastError = "GR III shutter blocked: camera power is not confirmed on";
+    return false;
+  }
+  if (!state.operationModeValueValid || state.operationModeValue != 0x00) {
+    _lastError = "GR III shutter blocked: operation mode is not Capture";
+    return false;
+  }
+  if (!state.shootingServicePresent || !state.operationRequestWritable) {
+    _lastError = "GR III shutter blocked: Operation Request unavailable";
+    return false;
+  }
+
+  NimBLERemoteService* shootingService =
+      client->getService(NimBLEUUID(RICOH_BLE_SHOOTING_SERVICE_UUID));
+  if (shootingService == nullptr) {
+    _lastError = "GR III shooting service unavailable";
+    return false;
+  }
+  NimBLERemoteCharacteristic* operationRequest =
+      shootingService->getCharacteristic(NimBLEUUID(RICOH_BLE_OPERATION_REQUEST_UUID));
+  if (operationRequest == nullptr || !operationRequest->canWrite()) {
+    _lastError = "GR III Operation Request unavailable";
+    return false;
+  }
+
+  // Published GR III semantics: {Start Shooting, AF|No AF}. This experiment
+  // intentionally does not copy the GR IV Shooting Flavor pre-write.
+  const uint8_t payload[] = {
+      RICOH_OPERATION_START,
+      autofocus ? RICOH_OPERATION_PARAM_AF : RICOH_OPERATION_PARAM_NO_AF,
+  };
+  String writeError;
+  if (!writeCharacteristicValue(operationRequest,
+                                payload,
+                                sizeof(payload),
+                                "GR III OperationRequest",
+                                writeError)) {
+    _lastError = writeError;
+    return false;
+  }
+
+  _lastError = "";
+  Serial.printf("GR3SHUTTER_WRITE,operation=start,autofocus=%u,status=ok\n",
+                autofocus ? 1U : 0U);
+  return true;
+}
+#endif
+
 #if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
 bool RicohBleClient::readGr3WifiProfile(RicohGr3WifiProfile& profile) {
   profile = RicohGr3WifiProfile{};
@@ -1699,19 +1839,12 @@ bool RicohBleClient::shoot(bool autofocus) {
     return false;
   }
 
-  // RICOH GR uses a single capture operation instead of a generic
-  // half-press/full-press/release characteristic.  Keep this aligned with the
-  // furble Ricoh implementation: ShootingFlavor=IMMEDIATE, then
-  // OperationRequest={START, AF|NO_AF}.  There is no release write.
+  // RICOH GR uses a single capture operation instead of generic
+  // half-press/full-press/release characteristics. GR IV requires the
+  // verified ShootingFlavor=IMMEDIATE pre-write. GR III Ver.2.00 was
+  // target-tested with OperationRequest={START, AF|NO_AF} alone.
   NimBLERemoteService* shootingService = client->getService(NimBLEUUID(RICOH_BLE_SHOOTING_SERVICE_UUID));
   String err;
-  NimBLERemoteCharacteristic* shootingFlavor =
-      writableCharacteristic(shootingService, RICOH_BLE_SHOOTING_FLAVOR_UUID, "ShootingFlavor", err);
-  if (shootingFlavor == nullptr) {
-    _lastError = err;
-    return false;
-  }
-
   NimBLERemoteCharacteristic* operationRequest =
       writableCharacteristic(shootingService, RICOH_BLE_OPERATION_REQUEST_UUID, "OperationRequest", err);
   if (operationRequest == nullptr) {
@@ -1719,10 +1852,25 @@ bool RicohBleClient::shoot(bool autofocus) {
     return false;
   }
 
-  const uint8_t flavorPayload[] = {RICOH_SHOOTING_FLAVOR_IMMEDIATE};
-  if (!writeCharacteristicValue(shootingFlavor, flavorPayload, sizeof(flavorPayload), "ShootingFlavor", err)) {
-    _lastError = err;
-    return false;
+  if (protocolProfile().capabilities.shutterUsesFlavor) {
+    NimBLERemoteCharacteristic* shootingFlavor =
+        writableCharacteristic(shootingService,
+                               RICOH_BLE_SHOOTING_FLAVOR_UUID,
+                               "ShootingFlavor",
+                               err);
+    if (shootingFlavor == nullptr) {
+      _lastError = err;
+      return false;
+    }
+    const uint8_t flavorPayload[] = {RICOH_SHOOTING_FLAVOR_IMMEDIATE};
+    if (!writeCharacteristicValue(shootingFlavor,
+                                  flavorPayload,
+                                  sizeof(flavorPayload),
+                                  "ShootingFlavor",
+                                  err)) {
+      _lastError = err;
+      return false;
+    }
   }
 
   const uint8_t operationParam = autofocus ? RICOH_OPERATION_PARAM_AF : RICOH_OPERATION_PARAM_NO_AF;
@@ -1733,7 +1881,9 @@ bool RicohBleClient::shoot(bool autofocus) {
   }
 
   _lastError = "";
-  Serial.printf("BLE: Ricoh shutter OperationRequest START param=%u autofocus=%d\n",
+  Serial.printf("BLE: Ricoh shutter profile=%s flavor_write=%u OperationRequest START param=%u autofocus=%d\n",
+                protocolProfile().id,
+                protocolProfile().capabilities.shutterUsesFlavor ? 1U : 0U,
                 static_cast<unsigned>(operationParam),
                 autofocus ? 1 : 0);
   return true;

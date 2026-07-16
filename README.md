@@ -22,7 +22,7 @@
 </p>
 
 > [!WARNING]
-> **GR III Ver.2.00 适配分支说明（2026-07-15）**：已在一台 GR III Ver.2.00 上完成实验级完整 UI 验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 解码和 StickS3 屏幕实时取景均成功。约 20 分钟观察中累计处理超过 4,500 帧，并能从 LiveView/BLE 中断自动恢复。快门、电源状态语义、跨设备和更长时间稳定性仍未验证。默认 `universal-sticks3` 固件可在启动界面选择 GR III 或 GR IV，两种机型的配对与 Wi-Fi 缓存相互独立；步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
+> **GR III Ver.2.00 适配分支说明（2026-07-16）**：已在一台 GR III Ver.2.00 上完成实验级完整 UI 验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 解码、StickS3 屏幕实时取景以及 BLE AF 单次拍摄均成功。约 20 分钟观察中累计处理超过 4,500 帧，并能从 LiveView/BLE 中断自动恢复。电源/休眠状态完整语义、跨设备和更长时间稳定性仍待验证。默认 `universal-sticks3` 固件可在启动界面选择 GR III 或 GR IV，两种机型的配对与 Wi-Fi 缓存相互独立；步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
 
 > [!NOTE]
 > 正在寻找硬件通信协议和状态机细节？请阅读 [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) 了解整体架构，以及 [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) 了解 BLE 协议详情。
@@ -64,7 +64,7 @@ platformio run -e universal-sticks3 --target upload
 platformio device monitor --baud 115200
 ```
 
-开机选择页中，短按 Button A 可切换 GR III / GR IV，长按 Button A 确认。固件不会自动进入高亮机型；连续 2 分钟无按键动作会自动关机。上次选择会被记住并在下次开机时默认高亮。首次配对 GR III 时，相机会显示六位码；在 USB 串口输入六位数字并回车。配对成功后，后续启动会复用绑定和独立的 GR III Wi-Fi 缓存。GR III 模式中的 Button A 快门目前有意禁用。
+开机选择页中，短按 Button A 可切换 GR III / GR IV，长按 Button A 确认。固件不会自动进入高亮机型；连续 2 分钟无按键动作会自动关机。上次选择会被记住并在下次开机时默认高亮。首次配对 GR III 时，相机会显示六位码；在 USB 串口输入六位数字并回车。配对成功后，后续启动会复用绑定和独立的 GR III Wi-Fi 缓存。实时预览中，GR III 与 GR IV 均可短按 Button A 触发一次 BLE AF 拍摄；两代相机使用各自已验证的写入流程。
 
 ### 2. 首次扫描与安全配对
 1. 打开理光 GR 相机，并在菜单设置中启用 **蓝牙连接 (Bluetooth)**。
@@ -170,7 +170,7 @@ graph TD
 | :--- | :---: | :--- |
 | **RICOH GR IV HDF** | **已验证可用** | 固件核心开发和实机测试靶机，提供最完美的支持。 |
 | **RICOH GR IV** | **已验证可用** | 已完成 BLE 配对与重连、Wi-Fi 激活、LiveView 和 BLE AF 快门实机验证。 |
-| **RICOH GR III Ver.2.00** | **实验 UI 可用** | 单机已验证认证配对/重连、UUID WLAN、缓存连接、HTTP LiveView、屏幕渲染及自动恢复；快门和电源状态仍禁用。 |
+| **RICOH GR III Ver.2.00** | **实验 UI 可用** | 单机已验证认证配对/重连、UUID WLAN、缓存连接、HTTP LiveView、屏幕渲染、自动恢复及 BLE AF 快门；电源/休眠保护仍待完整验证。 |
 | **RICOH GR IIIx** | **尚未验证** | 不从 GR III 结果推定兼容，需要独立实机证据。 |
 | **RICOH GR II** | **当前不可用** | 缺乏低功耗蓝牙 (BLE) 先行广播和按需激活 Wi-Fi AP 的交互链路。 |
 

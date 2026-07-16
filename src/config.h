@@ -113,6 +113,11 @@ constexpr uint8_t RICOH_BLE_GR3_NETWORK_AP_VALUE = 0x01;
 #ifndef RICOH_BLE_CAMERA_SERVICE_UUID
 #define RICOH_BLE_CAMERA_SERVICE_UUID "4B445988-CAA0-4DD3-941D-37B4F52ACA86"
 #endif
+#ifndef RICOH_BLE_CAMERA_POWER_UUID
+// Published GR III protocol candidate. Keep disabled in the application
+// profile until a read-only target-camera experiment confirms it.
+#define RICOH_BLE_CAMERA_POWER_UUID "B58CE84C-0666-4DE9-BEC8-2D27B27B3211"
+#endif
 #ifndef RICOH_BLE_OPERATION_MODE_UUID
 #define RICOH_BLE_OPERATION_MODE_UUID "1452335A-EC7F-4877-B8AB-0F72E18BB295"
 #endif

@@ -41,7 +41,25 @@ values are never recorded in this file.
 | HTTP live-view | E3 | `/v1/liveview` supplied complete JPEG frames to the formal display pipeline | repeat across cameras and longer runs |
 | StickS3 display rendering | E3 | user visually confirmed GR III live image; logs confirmed decoded/pushed frames | repeat across power cycles and another camera |
 | Cached reconnect/recovery | E3 | authenticated BLE and cached Wi-Fi recovered LiveView after link/stream interruptions | repeat across cold boots |
-| AF/shutter | E0 / pending | — | only after operation semantics are confirmed |
+| AF/shutter | E3 | guarded Operation Request write caused AF capture and saved one image | repeat from integrated LiveView and across restarts |
+
+## Published control candidates awaiting target-camera verification
+
+The independent `ricoh-gr-bluetooth-api` reference lists GR III among its
+supported models and documents the following candidates. They are E1 inputs to
+the read-only `gr3-control-probe`, not enabled application behavior:
+
+| Role | Candidate UUID | Published behavior | Local status |
+|---|---|---|---|
+| Camera Power | `b58ce84c-0666-4de9-bec8-2d27b27b3211` | read/write/notify; `0` off, `1` on, `2` sleep | E1; awaiting safe read |
+| Operation Mode | `1452335a-ec7f-4877-b8ab-0f72e18bb295` | read/write/notify; values `0`–`4` | E1 for GR III semantics; awaiting safe read |
+| Operation Request | `559644b8-e0bc-4011-929b-5cf9199851e7` | write `{operation, parameter}` under Shooting service | E1; metadata check only, no write |
+
+Sources:
+
+- <https://github.com/dm-zharov/ricoh-gr-bluetooth-api/blob/main/camera/camera_power.md>
+- <https://github.com/dm-zharov/ricoh-gr-bluetooth-api/blob/main/camera/operation_mode.md>
+- <https://github.com/dm-zharov/ricoh-gr-bluetooth-api/blob/main/shooting/operation_request.md>
 
 ## Verified GR III WLAN GATT surface
 
@@ -143,6 +161,67 @@ it as generic link loss and immediately enters normal recovery.
 | Preview | user visually confirmed live camera image; observed serial stats remained near 4.6–4.8 FPS with 0 dropped frames |
 | Scope | universal firmware's GR III branch tested on one camera; GR IV selection branch not re-tested in this experiment |
 | Evidence level | E3; one camera only, therefore not E4 |
+
+## Experiment GR3-E2-005
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Diagnostic | `gr3-control-probe` |
+| Safety boundary | read Camera Power and Operation Mode only; no GATT writes; no shutter request |
+| Security | existing authenticated bond reused; encrypted, authenticated and bonded |
+| Camera Power | candidate UUID present with read/write/notify; one-byte read returned `1` |
+| Operation Mode | candidate UUID present with read/write/notify; one-byte read returned `3` (`Other` candidate; not treated as Capture) |
+| Shooting service | present |
+| Operation Request | present and writable |
+| Shooting Flavor | present and writable; semantics not promoted to GR III |
+| End marker | `GR3CTRL_END,status=ok,state_reads_confirmed=1,shutter_surface_confirmed=1,error=none` |
+| Evidence level | E2 metadata and safe reads; no control semantics promoted yet |
+
+The first state sample proves the identifiers and readable values but does not
+yet correlate all state meanings. In particular, value `3` remains blocked for
+shutter and Wi-Fi policy. A controlled shutter diagnostic must require a fresh
+Power `1` plus Operation Mode `0` before issuing its single write.
+
+## Experiment GR3-E3-006
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Diagnostic | `gr3-shutter-probe` |
+| Precondition | authenticated bond; fresh Camera Power `1`; fresh Operation Mode `0`; writable Operation Request |
+| User gate | continuous two-second StickS3 Button A hold |
+| Write | one Operation Request `{Start Shooting, AF}`; no Shooting Flavor pre-write |
+| Protocol result | write-with-response completed successfully |
+| Physical result | user confirmed one successful capture and saved test image |
+| Repeat protection | one attempt permitted per StickS3 boot |
+| End marker | `GR3SHUTTER_END,status=write_ok,error=none` |
+| Evidence level | E3 on one GR III Ver.2.00 body |
+
+The integrated GR III profile may enable Button A shutter using Operation
+Request alone. GR IV retains its separate, previously verified Shooting Flavor
+plus Operation Request sequence. This result does not by itself enable GR III
+power-state guarding or notification handling.
+
+## Experiment GR3-E3-007
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | `universal-sticks3` |
+| Context | GR III selected; normal application LiveView running |
+| Input | normal short Button A press |
+| Protocol path | GR III Operation Request `{Start Shooting, AF}` without GR IV Shooting Flavor pre-write |
+| Physical result | user confirmed successful capture |
+| Perceived latency | approximately 0.5 seconds from Button A press to capture; source not yet separated between firmware scheduling, BLE write, autofocus and shutter actuation |
+| Evidence level | E3 integrated application path on one camera body |
+
+Before changing the GR III payload, instrument Button A detection and BLE
+write completion. A successful, focus-dependent delay is not by itself
+evidence that the GR IV Shooting Flavor pre-write should be copied to GR III.
 
 ## Experiment record template
 

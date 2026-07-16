@@ -60,6 +60,29 @@ struct RicohGattInventorySummary {
 };
 #endif
 
+#ifdef RICOH_ENABLE_GR3_CONTROL_PROBE
+struct RicohGr3ControlProbeResult {
+  bool cameraServicePresent = false;
+  bool cameraPowerPresent = false;
+  bool cameraPowerReadable = false;
+  bool cameraPowerWritable = false;
+  bool cameraPowerNotifiable = false;
+  bool cameraPowerValueValid = false;
+  uint8_t cameraPowerValue = 0xFF;
+  bool operationModePresent = false;
+  bool operationModeReadable = false;
+  bool operationModeWritable = false;
+  bool operationModeNotifiable = false;
+  bool operationModeValueValid = false;
+  uint8_t operationModeValue = 0xFF;
+  bool shootingServicePresent = false;
+  bool operationRequestPresent = false;
+  bool operationRequestWritable = false;
+  bool shootingFlavorPresent = false;
+  bool shootingFlavorWritable = false;
+};
+#endif
+
 #if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
 struct RicohGr3WifiProfile {
   bool valid = false;
@@ -89,6 +112,12 @@ public:
   bool isConnected() const;
 #ifdef RICOH_ENABLE_GATT_INVENTORY
   bool dumpGattInventory(Print& output, RicohGattInventorySummary& summary);
+#endif
+#ifdef RICOH_ENABLE_GR3_CONTROL_PROBE
+  bool probeGr3ControlSurface(RicohGr3ControlProbeResult& result);
+#endif
+#ifdef RICOH_ENABLE_GR3_SHUTTER_PROBE
+  bool shootGr3Probe(bool autofocus = true);
 #endif
 #if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
   bool readGr3WifiProfile(RicohGr3WifiProfile& profile);

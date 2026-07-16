@@ -168,7 +168,7 @@ void testBleCandidateMustMatchStoredIdentity() {
   TEST_ASSERT_FALSE(bleCandidateMatchesStoredIdentity("34:90:ea:cc:87:35", nullptr));
 }
 
-void testGr3ProfileKeepsUnverifiedOperationsDisabled() {
+void testGr3ProfileEnablesOnlyVerifiedOperations() {
   const RicohProtocolProfile& profile = ricohGr3ProtocolProfile();
   TEST_ASSERT_EQUAL_INT(static_cast<int>(RicohCameraGeneration::Gr3),
                         static_cast<int>(profile.generation));
@@ -179,7 +179,8 @@ void testGr3ProfileKeepsUnverifiedOperationsDisabled() {
   TEST_ASSERT_FALSE(profile.capabilities.powerState);
   TEST_ASSERT_FALSE(profile.capabilities.operationMode);
   TEST_ASSERT_FALSE(profile.capabilities.powerStateNotify);
-  TEST_ASSERT_FALSE(profile.capabilities.shutter);
+  TEST_ASSERT_TRUE(profile.capabilities.shutter);
+  TEST_ASSERT_FALSE(profile.capabilities.shutterUsesFlavor);
 }
 
 void testGr4ProfilePreservesExistingCapabilities() {
@@ -192,6 +193,7 @@ void testGr4ProfilePreservesExistingCapabilities() {
   TEST_ASSERT_TRUE(profile.capabilities.operationMode);
   TEST_ASSERT_TRUE(profile.capabilities.powerStateNotify);
   TEST_ASSERT_TRUE(profile.capabilities.shutter);
+  TEST_ASSERT_TRUE(profile.capabilities.shutterUsesFlavor);
 }
 
 void testRuntimeProtocolSelectionSwitchesActiveProfile() {
@@ -296,7 +298,7 @@ int main() {
   RUN_TEST(testRequiresBleAddressAndAddressTypeForDirectReconnect);
   RUN_TEST(testBleCandidateDiscoveryIsOpenWithoutStoredIdentity);
   RUN_TEST(testBleCandidateMustMatchStoredIdentity);
-  RUN_TEST(testGr3ProfileKeepsUnverifiedOperationsDisabled);
+  RUN_TEST(testGr3ProfileEnablesOnlyVerifiedOperations);
   RUN_TEST(testGr4ProfilePreservesExistingCapabilities);
   RUN_TEST(testRuntimeProtocolSelectionSwitchesActiveProfile);
   RUN_TEST(testSupervisorWaitsForIntervalAndIgnoresHealthyPreview);

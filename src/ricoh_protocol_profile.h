@@ -17,18 +17,21 @@ struct RicohProtocolCapabilities {
                                       bool powerStateValue = false,
                                       bool operationModeValue = false,
                                       bool powerStateNotifyValue = false,
-                                      bool shutterValue = false)
+                                      bool shutterValue = false,
+                                      bool shutterUsesFlavorValue = false)
       : wlanByUuid(wlanByUuidValue),
         powerState(powerStateValue),
         operationMode(operationModeValue),
         powerStateNotify(powerStateNotifyValue),
-        shutter(shutterValue) {}
+        shutter(shutterValue),
+        shutterUsesFlavor(shutterUsesFlavorValue) {}
 
   bool wlanByUuid;
   bool powerState;
   bool operationMode;
   bool powerStateNotify;
   bool shutter;
+  bool shutterUsesFlavor;
 };
 
 struct RicohProtocolProfile {
@@ -73,7 +76,7 @@ inline const RicohProtocolProfile& ricohGr3ProtocolProfile() {
       true,
       60000,
       7000,
-      RicohProtocolCapabilities(true, false, false, false, false),
+      RicohProtocolCapabilities(true, false, false, false, true, false),
   };
   return profile;
 }
@@ -88,7 +91,7 @@ inline const RicohProtocolProfile& ricohGr4ProtocolProfile() {
       false,
       7000,
       1500,
-      RicohProtocolCapabilities(false, true, true, true, true),
+      RicohProtocolCapabilities(false, true, true, true, true, true),
   };
   return profile;
 }
