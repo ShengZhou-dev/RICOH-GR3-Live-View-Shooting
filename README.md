@@ -11,7 +11,7 @@
   <img src="docs/images/FinalOutput.png" alt="RICOH GR Live View Shooting" width="100%" />
 </p>
 
-<h1 align="center">RICOH GR Live View Shooting</h1>
+<h1 align="center">RICOH GR III Live View Shooting</h1>
 
 <p align="center">
   运行在 M5Stack StickS3 上的理光 (RICOH) GR 远程实时取景器与 BLE 遥控快门固件。
@@ -21,6 +21,11 @@
   固件以 <strong>BLE 作为相机发现、配对、唤醒和控制入口</strong>，动态获取 Wi-Fi 参数，通过 HTTP API 在 StickS3 上极速流畅渲染 MJPEG 实时取景画面并支持遥控快门。
 </p>
 
+<p align="center">
+  原项目作者：<a href="https://github.com/sky18Dragon"><strong>sky18Dragon</strong></a><br />
+  基于 <a href="https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting">RICOH-GR-Live-View-Shooting</a>（GPL-3.0）适配 Ricoh GR III。
+</p>
+
 > [!WARNING]
 > **GR III Ver.2.00 适配分支说明（2026-07-16）**：已在一台 GR III Ver.2.00 上完成完整 UI 实机验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 实时取景、电源/操作模式监测、相机关机保护、Button A 手动唤醒、Button B 独立对焦及 Button A 无 AF 快门均成功。B 对焦会按 GR III 行为静默重开 HTTP LiveView，不触发 BLE 重连。跨机身、GR IIIx 与更长时间稳定性仍待验证。默认 `gr3-sticks3` 是直接启动 GR III 的独立用户固件，不显示 GR III / GR IV 选择页；`universal-sticks3` 仅作为兼容和开发备用。步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
 
@@ -28,7 +33,7 @@
 > 正在寻找硬件通信协议和状态机细节？请阅读 [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) 了解整体架构，以及 [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) 了解 BLE 协议详情。
 
 > [!NOTE]
-> **关于开发背景**：本项目作者本身不具备嵌入式开发能力，本仓库的全部固件代码、架构设计及相关文档均由 AI 助手 (Codex) 协作编写与整理。若您在代码设计、逻辑实现或稳定性上发现任何问题，敬请见谅。非常欢迎您提交 [Issues](https://github.com/sky18Dragon/RicohViewfinder/issues) 共同讨论或发起 Pull Request 予以完善！
+> **项目来源与致谢**：本项目基于 [sky18Dragon](https://github.com/sky18Dragon) 创建的 [RICOH-GR-Live-View-Shooting](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting) 修改。GR IV 原始实现为本次 GR III 适配提供了显示、LiveView、BLE 控制和工程结构基础；GR III 适配由使用者与 AI 助手 Codex 协作开发并完成实机验证。原项目署名、Git 历史与 GPL-3.0 许可证均予以保留，详细说明见 [AUTHORS.md](AUTHORS.md) 和 [UPSTREAM.md](UPSTREAM.md)。
 
 ---
 
@@ -213,9 +218,9 @@ BLE: power handle=0x00EB read value=0x01
 BLE: operation mode read value=0x00 state=CAPTURE
 BLE: power notify enabled cccd=0x00EC
 BLE: Wi-Fi open requested
-BLE: Wi-Fi parameters received ssid='GR_H264456' bssid='F2:3E:05:26:45:56' freq=2412 channel=1
+BLE: Wi-Fi parameters received ssid='<redacted-ssid>' bssid='<redacted-bssid>' freq=2412 channel=1
 WiFi cache: waiting 700ms for camera AP before cached connect
-WiFi cache: trying cached params ssid='GR_H264456' bssid='F2:3E:05:26:45:56' channel=1 short_timeout=1200ms
+WiFi cache: trying cached params ssid='<redacted-ssid>' bssid='<redacted-bssid>' channel=1 short_timeout=1200ms
 WiFi: connect completed in 450ms channel=1 status=CONNECTED
 Flow: WIFI_CONNECTING -> LIVEVIEW_RUNNING (LiveView opened)
 LiveView: connected

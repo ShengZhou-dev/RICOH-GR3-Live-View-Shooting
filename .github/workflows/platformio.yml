@@ -18,7 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         environment:
-          - m5stack-sticks3
+          - gr3-sticks3
+          - universal-sticks3
 
     steps:
       - name: Checkout
@@ -48,3 +49,7 @@ jobs:
       - name: Build RicohViewfinder
         run: |
           platformio run -e ${{ matrix.environment }}
+
+      - name: Run native tests
+        if: matrix.environment == 'gr3-sticks3'
+        run: platformio test -e native

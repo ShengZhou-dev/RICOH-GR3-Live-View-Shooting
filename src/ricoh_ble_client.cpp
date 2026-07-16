@@ -2028,12 +2028,21 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
     credentials = current;
     if (credentials.valid) {
       _lastError = "";
+#ifdef RICOH_LOG_REDACT_IDENTIFIERS
+      Serial.printf("BLE: Wi-Fi parameters received ssid_length=%u bssid_present=%u freq=%u channel=%u wait_ms=%lu\n",
+                    static_cast<unsigned>(credentials.ssid.length()),
+                    credentials.bssid.length() > 0 ? 1U : 0U,
+                    static_cast<unsigned>(credentials.frequencyMhz),
+                    static_cast<unsigned>(credentials.channel),
+                    static_cast<unsigned long>(millis() - startMs));
+#else
       Serial.printf("BLE: Wi-Fi parameters received ssid='%s' bssid='%s' freq=%u channel=%u wait_ms=%lu\n",
                     credentials.ssid.c_str(),
                     credentials.bssid.c_str(),
                     static_cast<unsigned>(credentials.frequencyMhz),
                     static_cast<unsigned>(credentials.channel),
                     static_cast<unsigned long>(millis() - startMs));
+#endif
       return true;
     }
 

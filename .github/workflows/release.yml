@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      PIO_ENV: m5stack-sticks3
-      PROJECT_SLUG: ricoh-gr-live-view-shooting
+      PIO_ENV: gr3-sticks3
+      PROJECT_SLUG: RICOH-GR3-Live-View-Shooting
       REQUESTED_TAG: ${{ github.event.inputs.tag_name || '' }}
 
     steps:
@@ -96,6 +96,7 @@ jobs:
 
           TAG_NAME="${{ steps.release.outputs.tag_name }}"
           BUILD_DIR=".pio/build/${PIO_ENV}"
+          BOOT_APP0="${HOME}/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
           DIST_DIR="dist"
           PREFIX="${PROJECT_SLUG}-${TAG_NAME}"
 
@@ -107,9 +108,14 @@ jobs:
               exit 1
             fi
           done
+          if [[ ! -f "${BOOT_APP0}" ]]; then
+            echo "::error::Missing ${BOOT_APP0}"
+            exit 1
+          fi
 
           cp "${BUILD_DIR}/bootloader.bin" "${DIST_DIR}/${PREFIX}-bootloader.bin"
           cp "${BUILD_DIR}/partitions.bin" "${DIST_DIR}/${PREFIX}-partitions.bin"
+          cp "${BOOT_APP0}" "${DIST_DIR}/${PREFIX}-boot_app0.bin"
           cp "${BUILD_DIR}/firmware.bin" "${DIST_DIR}/${PREFIX}-firmware.bin"
 
           python "${HOME}/.platformio/packages/tool-esptoolpy/esptool.py" \
@@ -117,11 +123,13 @@ jobs:
             -o "${DIST_DIR}/${PREFIX}-merged.bin" \
             0x0 "${BUILD_DIR}/bootloader.bin" \
             0x8000 "${BUILD_DIR}/partitions.bin" \
+            0xe000 "${BOOT_APP0}" \
             0x10000 "${BUILD_DIR}/firmware.bin"
 
           zip -j "${DIST_DIR}/${PREFIX}-binaries.zip" \
             "${DIST_DIR}/${PREFIX}-bootloader.bin" \
             "${DIST_DIR}/${PREFIX}-partitions.bin" \
+            "${DIST_DIR}/${PREFIX}-boot_app0.bin" \
             "${DIST_DIR}/${PREFIX}-firmware.bin" \
             "${DIST_DIR}/${PREFIX}-merged.bin"
 
@@ -130,7 +138,10 @@ jobs:
             sha256sum "${PREFIX}"-*.bin "${PREFIX}"-*.zip > "${PREFIX}-sha256.txt"
           )
 
-          cat > "${DIST_DIR}/release-notes.md" <<EOF
+          if [[ -f "docs/releases/${TAG_NAME}.md" ]]; then
+            cp "docs/releases/${TAG_NAME}.md" "${DIST_DIR}/release-notes.md"
+          else
+            cat > "${DIST_DIR}/release-notes.md" <<EOF
           Automated firmware build for ${TAG_NAME}.
 
           Board: M5Stack StickS3
@@ -142,9 +153,11 @@ jobs:
           - ${PREFIX}-firmware.bin: application image for flashing at 0x10000
           - ${PREFIX}-bootloader.bin: bootloader image for flashing at 0x0
           - ${PREFIX}-partitions.bin: partition table image for flashing at 0x8000
+          - ${PREFIX}-boot_app0.bin: boot application selector image for flashing at 0xe000
           - ${PREFIX}-binaries.zip: all binary images in one archive
           - ${PREFIX}-sha256.txt: SHA-256 checksums
           EOF
+          fi
 
           echo "prefix=${PREFIX}" >> "${GITHUB_OUTPUT}"
 
@@ -171,6 +184,7 @@ jobs:
           gh release upload "${TAG_NAME}" \
             "dist/${PREFIX}-bootloader.bin" \
             "dist/${PREFIX}-partitions.bin" \
+            "dist/${PREFIX}-boot_app0.bin" \
             "dist/${PREFIX}-firmware.bin" \
             "dist/${PREFIX}-merged.bin" \
             "dist/${PREFIX}-binaries.zip" \

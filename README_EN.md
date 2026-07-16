@@ -11,7 +11,7 @@
   <img src="docs/images/FinalOutput_EN.png" alt="RICOH GR Live View Shooting" width="100%" />
 </p>
 
-<h1 align="center">RICOH GR Live View Shooting</h1>
+<h1 align="center">RICOH GR III Live View Shooting</h1>
 
 <p align="center">
   A wireless live-view shooting and BLE remote shutter firmware running on the M5Stack StickS3 for RICOH GR cameras.
@@ -19,6 +19,11 @@
 
 <p align="center">
   The firmware uses <strong>BLE as the entry point for camera discovery, pairing, wake control, and shutter control</strong>. It dynamically obtains Wi-Fi credentials over BLE and requests MJPEG live-view streams via HTTP API to render preview frames smoothly on the StickS3.
+</p>
+
+<p align="center">
+  Original project author: <a href="https://github.com/sky18Dragon"><strong>sky18Dragon</strong></a><br />
+  Ricoh GR III adaptation based on <a href="https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting">RICOH-GR-Live-View-Shooting</a> (GPL-3.0).
 </p>
 
 > [!WARNING]
@@ -30,7 +35,7 @@ The default `gr3-sticks3` build is the standalone GR III user firmware. It boots
 > Looking for details on the communication protocol or state machine? Read [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) for the architecture overview, and [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) for detailed BLE characteristics and handles.
 
 > [!NOTE]
-> **Project Development Note**: The author of this repository does not have an embedded development background. All firmware code, system architecture design, and documentation in this repository were entirely developed and structured in collaboration with the AI assistant (Codex). Please excuse any code design issues or inefficiencies. You are highly welcome to open [Issues](https://github.com/sky18Dragon/RicohViewfinder/issues) or submit Pull Requests for discussion and improvement!
+> **Origin and acknowledgements**: This project is derived from [RICOH-GR-Live-View-Shooting](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting), created by [sky18Dragon](https://github.com/sky18Dragon). The upstream GR IV implementation provided the display, LiveView, BLE-control, and project-structure foundation for this GR III adaptation. The GR III work was developed and hardware-validated through collaboration between the user and Codex. Upstream attribution, Git history, and the GPL-3.0 license are preserved; see [AUTHORS.md](AUTHORS.md) and [UPSTREAM.md](UPSTREAM.md).
 
 ---
 
@@ -204,9 +209,9 @@ BLE: power handle=0x00EB read value=0x01
 BLE: operation mode read value=0x00 state=CAPTURE
 BLE: power notify enabled cccd=0x00EC
 BLE: Wi-Fi open requested
-BLE: Wi-Fi parameters received ssid='GR_H264456' bssid='F2:3E:05:26:45:56' freq=2412 channel=1
+BLE: Wi-Fi parameters received ssid='<redacted-ssid>' bssid='<redacted-bssid>' freq=2412 channel=1
 WiFi cache: waiting 700ms for camera AP before cached connect
-WiFi cache: trying cached params ssid='GR_H264456' bssid='F2:3E:05:26:45:56' channel=1 short_timeout=1200ms
+WiFi cache: trying cached params ssid='<redacted-ssid>' bssid='<redacted-bssid>' channel=1 short_timeout=1200ms
 WiFi: connect completed in 450ms channel=1 status=CONNECTED
 Flow: WIFI_CONNECTING -> LIVEVIEW_RUNNING (LiveView opened)
 LiveView: connected
