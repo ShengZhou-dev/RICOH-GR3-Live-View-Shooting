@@ -12,7 +12,11 @@ display, LiveView, BLE-control, and project foundation.
 
 ## GR III adaptation
 
-The Ricoh GR III Ver.2.00 adaptation, on-device pairing UI, power policy,
-focus/shutter controls, documentation, and hardware-validation workflow were
-developed collaboratively by the project user and Codex. Individual changes
-and authorship metadata remain available in the Git history.
+- Maintainer, adaptation direction, and hardware validation:
+  [ShengZhou-dev](https://github.com/ShengZhou-dev)
+- Code and documentation collaboration: Codex
+
+The Ricoh GR III Ver.2.00 adaptation includes the on-device pairing UI, power
+policy, focus/shutter controls, documentation, and hardware-validation
+workflow. Individual changes and authorship metadata remain available in the
+Git history.

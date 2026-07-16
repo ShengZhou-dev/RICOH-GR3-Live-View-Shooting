@@ -23,6 +23,7 @@
 
 <p align="center">
   原项目作者：<a href="https://github.com/sky18Dragon"><strong>sky18Dragon</strong></a><br />
+  GR III 适配维护者与实机验证：<a href="https://github.com/ShengZhou-dev"><strong>ShengZhou-dev</strong></a><br />
   基于 <a href="https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting">RICOH-GR-Live-View-Shooting</a>（GPL-3.0）适配 Ricoh GR III。
 </p>
 
@@ -33,7 +34,7 @@
 > 正在寻找硬件通信协议和状态机细节？请阅读 [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) 了解整体架构，以及 [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) 了解 BLE 协议详情。
 
 > [!NOTE]
-> **项目来源与致谢**：本项目基于 [sky18Dragon](https://github.com/sky18Dragon) 创建的 [RICOH-GR-Live-View-Shooting](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting) 修改。GR IV 原始实现为本次 GR III 适配提供了显示、LiveView、BLE 控制和工程结构基础；GR III 适配由使用者与 AI 助手 Codex 协作开发并完成实机验证。原项目署名、Git 历史与 GPL-3.0 许可证均予以保留，详细说明见 [AUTHORS.md](AUTHORS.md) 和 [UPSTREAM.md](UPSTREAM.md)。
+> **项目来源与致谢**：本项目基于 [sky18Dragon](https://github.com/sky18Dragon) 创建的 [RICOH-GR-Live-View-Shooting](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting) 修改。GR IV 原始实现为本次 GR III 适配提供了显示、LiveView、BLE 控制和工程结构基础；[ShengZhou-dev](https://github.com/ShengZhou-dev) 负责 GR III 适配方向、实机测试与项目维护，并与 AI 助手 Codex 协作完成代码和文档。原项目署名、Git 历史与 GPL-3.0 许可证均予以保留，详细说明见 [AUTHORS.md](AUTHORS.md) 和 [UPSTREAM.md](UPSTREAM.md)。
 
 ---
 

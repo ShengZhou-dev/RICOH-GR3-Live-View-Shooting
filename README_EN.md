@@ -23,6 +23,7 @@
 
 <p align="center">
   Original project author: <a href="https://github.com/sky18Dragon"><strong>sky18Dragon</strong></a><br />
+  GR III adaptation maintainer and hardware validation: <a href="https://github.com/ShengZhou-dev"><strong>ShengZhou-dev</strong></a><br />
   Ricoh GR III adaptation based on <a href="https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting">RICOH-GR-Live-View-Shooting</a> (GPL-3.0).
 </p>
 
@@ -35,7 +36,7 @@ The default `gr3-sticks3` build is the standalone GR III user firmware. It boots
 > Looking for details on the communication protocol or state machine? Read [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) for the architecture overview, and [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) for detailed BLE characteristics and handles.
 
 > [!NOTE]
-> **Origin and acknowledgements**: This project is derived from [RICOH-GR-Live-View-Shooting](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting), created by [sky18Dragon](https://github.com/sky18Dragon). The upstream GR IV implementation provided the display, LiveView, BLE-control, and project-structure foundation for this GR III adaptation. The GR III work was developed and hardware-validated through collaboration between the user and Codex. Upstream attribution, Git history, and the GPL-3.0 license are preserved; see [AUTHORS.md](AUTHORS.md) and [UPSTREAM.md](UPSTREAM.md).
+> **Origin and acknowledgements**: This project is derived from [RICOH-GR-Live-View-Shooting](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting), created by [sky18Dragon](https://github.com/sky18Dragon). The upstream GR IV implementation provided the display, LiveView, BLE-control, and project-structure foundation for this GR III adaptation. [ShengZhou-dev](https://github.com/ShengZhou-dev) leads the GR III adaptation, hardware validation, and project maintenance, collaborating with Codex on code and documentation. Upstream attribution, Git history, and the GPL-3.0 license are preserved; see [AUTHORS.md](AUTHORS.md) and [UPSTREAM.md](UPSTREAM.md).
 
 ---
 
