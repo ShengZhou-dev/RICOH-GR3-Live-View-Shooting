@@ -17,6 +17,7 @@
 #include "gr_wifi.h"
 #include "jpeg_decoder.h"
 #include "mjpeg_stream.h"
+#include "pairing_code_input.h"
 #include "ricoh_ble_client.h"
 #include "services/BleCameraService.h"
 #include "services/CameraPowerPolicy.h"
@@ -88,6 +89,7 @@ bool wifiCacheRefreshPending = false;
 uint32_t wifiCacheRefreshAfter = 0;
 #ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
 String pairingDigits;
+PairingCodeInput pairingCodeInput;
 bool pairingPromptShown = false;
 #endif
 
@@ -961,9 +963,8 @@ bool shouldBackoffAfterStoredIdentityConnectFailure(const RicohBleDeviceInfo& in
   if (!bleCandidateMatchesStoredIdentity(cameraProfile.bleAddress.c_str(), info.address.c_str())) {
     return false;
   }
-  return errorText.indexOf("security") >= 0 ||
-         errorText.indexOf("Security") >= 0 ||
-         errorText.indexOf("BLE lost during security") >= 0;
+  return shouldTreatBleSecurityFailureAsStandby(cameraManualWakeOverride,
+                                                 errorText.c_str());
 }
 
 void deferStoredIdentityPowerProbeAfterConnectFailure(const String& errorText) {
@@ -991,18 +992,46 @@ void saveConnectedBleIdentity(const String& connectedName, const RicohBleDeviceI
                                cameraProfile.bleBonded);
 }
 
+#ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
+void clearPairingCodeInput() {
+  for (size_t i = 0; i < pairingDigits.length(); ++i) {
+    pairingDigits.setCharAt(i, '\0');
+  }
+  pairingDigits = String();
+  pairingCodeInput.clear();
+}
+
+bool submitPairingCode(uint32_t passkey, const char* source) {
+  const bool accepted = ricohBle.submitPairingPasskey(passkey);
+  Serial.printf("PAIRING_CODE_SUBMITTED,source=%s,status=%s,error=%s\n",
+                source != nullptr ? source : "unknown",
+                accepted ? "ok" : "failed",
+                accepted ? "none" : ricohBle.lastError().c_str());
+  clearPairingCodeInput();
+  showStatusIfChanged("GR III pairing",
+                      accepted ? "Code submitted" : "Code rejected",
+                      accepted ? "Authenticating..." : ricohBle.lastError(),
+                      "",
+                      true);
+  // If the camera rejects the code, the next BLE service pass reopens a
+  // freshly cleared input screen. An accepted code clears the request itself.
+  pairingPromptShown = false;
+  return accepted;
+}
+#endif
+
 bool serviceButtonsDuringBleOperation() {
 #ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
   if (!ricohBle.pairingPasskeyRequested()) {
+    if (pairingPromptShown || pairingDigits.length() > 0) {
+      clearPairingCodeInput();
+    }
     pairingPromptShown = false;
-    pairingDigits = String();
   } else {
     if (!pairingPromptShown) {
-      showStatusIfChanged("GR III pairing",
-                          "Enter camera code",
-                          "6 digits via USB",
-                          "Waiting...",
-                          true);
+      clearPairingCodeInput();
+      ui.showPairingCode(pairingCodeInput.digits(), pairingCodeInput.cursor());
+      Serial.println("PAIRING_CODE_UI_READY,controls=A_increment,B_next,A_hold_submit,usb_fallback=1");
       pairingPromptShown = true;
     }
 
@@ -1011,22 +1040,11 @@ bool serviceButtonsDuringBleOperation() {
       if (c == '\r' || c == '\n') {
         if (pairingDigits.length() == 6) {
           const uint32_t passkey = static_cast<uint32_t>(pairingDigits.toInt());
-          for (size_t i = 0; i < pairingDigits.length(); ++i) {
-            pairingDigits.setCharAt(i, '\0');
-          }
-          pairingDigits = String();
-          const bool accepted = ricohBle.submitPairingPasskey(passkey);
-          Serial.printf("PAIRING_CODE_SUBMITTED,status=%s,error=%s\n",
-                        accepted ? "ok" : "failed",
-                        accepted ? "none" : ricohBle.lastError().c_str());
-          showStatusIfChanged("GR III pairing",
-                              accepted ? "Code submitted" : "Code rejected",
-                              accepted ? "Authenticating..." : ricohBle.lastError(),
-                              "",
-                              true);
+          submitPairingCode(passkey, "usb");
         } else if (pairingDigits.length() > 0) {
-          pairingDigits = String();
+          clearPairingCodeInput();
           Serial.println("PAIRING_CODE_INVALID,expected=6_decimal_digits");
+          ui.showPairingCode(pairingCodeInput.digits(), pairingCodeInput.cursor());
         }
         continue;
       }
@@ -1037,10 +1055,37 @@ bool serviceButtonsDuringBleOperation() {
           pairingDigits.remove(pairingDigits.length() - 1);
         }
       } else if (c >= 0x20) {
-        pairingDigits = String();
+        clearPairingCodeInput();
         Serial.println("PAIRING_CODE_INVALID,expected=6_decimal_digits");
+        ui.showPairingCode(pairingCodeInput.digits(), pairingCodeInput.cursor());
       }
     }
+
+    const ButtonEvents events = buttons.poll();
+    if (events.resetPairing) {
+      clearPairingCodeInput();
+      key2PairingResetRequested = true;
+      Serial.println("BLE pairing reset: requested during pairing code input");
+      return true;
+    }
+    if (events.buttonAHold) {
+      submitPairingCode(pairingCodeInput.value(), "sticks3");
+      return false;
+    }
+
+    bool redraw = false;
+    if (events.buttonAClick) {
+      pairingCodeInput.incrementSelected();
+      redraw = true;
+    }
+    if (events.buttonB) {
+      pairingCodeInput.selectNext();
+      redraw = true;
+    }
+    if (redraw) {
+      ui.showPairingCode(pairingCodeInput.digits(), pairingCodeInput.cursor());
+    }
+    return false;
   }
 #endif
 
@@ -2045,7 +2090,7 @@ void setup() {
                         ? "GR III"
                         : "GR IV");
   ui.showBoot(activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3
-                  ? "GR III EXP booting..."
+                  ? "GR III booting..."
                   : rvf::AppConfig::Ui::kBootMessage);
   Serial.printf("Protocol: active profile=%s target='%s' wlan_uuid=%d power=%d shutter=%d\n",
                 activeRicohProtocolProfile().id,

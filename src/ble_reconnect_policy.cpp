@@ -27,3 +27,25 @@ bool bleCandidateMatchesStoredIdentity(const char* storedBleAddress,
   }
   return storedBleAddress[index] == '\0' && candidateBleAddress[index] == '\0';
 }
+
+bool shouldTreatBleSecurityFailureAsStandby(bool manualWakeOverride,
+                                            const char* errorText) {
+  if (manualWakeOverride || errorText == nullptr) {
+    return false;
+  }
+
+  const char* cursor = errorText;
+  while (*cursor != '\0') {
+    const char expected[] = "security";
+    size_t match = 0;
+    while (cursor[match] != '\0' && expected[match] != '\0' &&
+           std::tolower(static_cast<unsigned char>(cursor[match])) == expected[match]) {
+      ++match;
+    }
+    if (expected[match] == '\0') {
+      return true;
+    }
+    ++cursor;
+  }
+  return false;
+}

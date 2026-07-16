@@ -4,6 +4,7 @@
 
 void Buttons::begin() {
   M5.update();
+  M5.BtnA.setHoldThresh(PAIRING_CODE_SUBMIT_HOLD_MS);
   M5.BtnPWR.setHoldThresh(POWER_BUTTON_HOLD_MS);
   pinMode(KEY2_FALLBACK_GPIO, INPUT_PULLUP);
 }
@@ -17,6 +18,14 @@ ButtonEvents Buttons::poll() {
   _lastPollAtMs = events.sampledAtMs;
   if (M5.BtnA.wasPressed()) {
     events.buttonA = true;
+    events.any = true;
+  }
+  if (M5.BtnA.wasClicked()) {
+    events.buttonAClick = true;
+    events.any = true;
+  }
+  if (M5.BtnA.wasHold()) {
+    events.buttonAHold = true;
     events.any = true;
   }
   if (M5.BtnPWR.wasHold()) {

@@ -215,6 +215,52 @@ void DisplayUi::showCameraSelector(bool gr3Selected, uint8_t secondsRemaining, b
     pushCanvas();
 }
 
+void DisplayUi::showPairingCode(const uint8_t digits[6], uint8_t selectedDigit) {
+    clear(COLOR_BG);
+
+    _canvas.setTextSize(1);
+    _canvas.setTextColor(COLOR_AMBER, COLOR_BG);
+    _canvas.setCursor(10, 8);
+    _canvas.print("PAIR GR III");
+    drawStickBatteryText(_width - 10, 8, COLOR_WHITE, COLOR_BG);
+    _canvas.drawFastHLine(10, 23, _width - 20, COLOR_SLATE);
+
+    _canvas.setTextColor(COLOR_GRAY, COLOR_BG);
+    _canvas.setCursor(42, 29);
+    _canvas.print("CODE SHOWN ON CAMERA");
+
+    constexpr int16_t boxW = 30;
+    constexpr int16_t boxH = 36;
+    constexpr int16_t gap = 5;
+    constexpr int16_t startX = 17;
+    constexpr int16_t boxY = 43;
+    for (uint8_t i = 0; i < 6; ++i) {
+        const int16_t x = startX + i * (boxW + gap);
+        const bool selected = i == selectedDigit;
+        const uint16_t fill = selected ? COLOR_PANEL : COLOR_CARD;
+        const uint16_t border = selected ? COLOR_AMBER : COLOR_GRAPHITE;
+        _canvas.fillRoundRect(x, boxY, boxW, boxH, 4, fill);
+        _canvas.drawRoundRect(x, boxY, boxW, boxH, 4, border);
+        _canvas.setTextSize(2);
+        _canvas.setTextColor(selected ? COLOR_WHITE : COLOR_GRAY, fill);
+        _canvas.setCursor(x + 9, boxY + 10);
+        _canvas.print(digits != nullptr ? digits[i] : 0);
+    }
+
+    _canvas.setTextSize(1);
+    _canvas.setTextColor(COLOR_WHITE, COLOR_BG);
+    _canvas.setCursor(40, 89);
+    _canvas.print("A: +1     B: NEXT");
+    _canvas.setTextColor(COLOR_AMBER, COLOR_BG);
+    _canvas.setCursor(69, 106);
+    _canvas.print("HOLD A: SUBMIT");
+    _canvas.setTextColor(COLOR_GRAY, COLOR_BG);
+    _canvas.setCursor(94, 121);
+    _canvas.printf("%u / 6", static_cast<unsigned>(selectedDigit + 1));
+
+    pushCanvas();
+}
+
 void DisplayUi::showStatus(const char* line1, const char* line2, const char* line3, const char* line4) {
     clear(COLOR_BG);
 

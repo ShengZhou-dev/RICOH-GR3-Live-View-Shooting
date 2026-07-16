@@ -140,22 +140,10 @@ The StickS3 must advertise keyboard-input I/O capability. A display/confirm
 capability can negotiate a Just Works bond that is encrypted but not
 authenticated; the GR III then rejects protected WLAN reads.
 
-## 6. Experimental full-screen firmware
+## 6. Standalone GR III user firmware
 
-`universal-sticks3` is the default user firmware. Its startup screen selects
-GR III or GR IV before BLE is initialized. Short-press Button A to move the
-highlight and hold Button A to confirm. The selector never auto-enters a
-profile; it powers the StickS3 off after two minutes without input. The last
-selection is remembered, but still requires confirmation on the next boot.
-
-```bash
-pio run -e universal-sticks3
-pio run -e universal-sticks3 --target upload
-pio device monitor --baud 115200
-```
-
-`gr3-sticks3` remains available as a direct GR III development environment
-without the startup selector:
+`gr3-sticks3` is the default user firmware. It boots directly into the verified
+GR III profile and has no GR III / GR IV startup selector.
 
 ```bash
 pio run -e gr3-sticks3
@@ -163,11 +151,25 @@ pio run -e gr3-sticks3 --target upload
 pio device monitor --baud 115200
 ```
 
+When the camera requests first-pair authentication, its six-digit code is
+entered directly on the StickS3. Short Button A increments the selected digit,
+short Button B selects the next digit, and holding Button A for about one
+second submits the code. Selection wraps, so earlier digits can be corrected.
+The code is cleared after submission and is not persisted or logged. Six
+digits followed by Enter over USB serial remains a development fallback.
+
+`universal-sticks3` remains available as an optional GR III / GR IV selector
+build for compatibility testing and development:
+
+```bash
+pio run -e universal-sticks3
+pio run -e universal-sticks3 --target upload
+pio device monitor --baud 115200
+```
+
 The universal firmware and the dedicated environments use separate GR III and
 GR IV application-profile NVS namespaces. NimBLE bond data is reused, so an
-already authenticated GR III normally reconnects without another passkey. If
-the camera requests a new passkey, enter the six digits shown on the camera
-over USB serial.
+already authenticated GR III normally reconnects without another passkey.
 
 Safety boundary:
 

@@ -12,6 +12,7 @@ void tearDown(void) {}
 
 #include "camera_identity.h"
 #include "mjpeg_stream.h"
+#include "pairing_code_input.h"
 #include "ricoh_protocol_profile.h"
 #include "supervisor/SystemSupervisor.h"
 
@@ -154,6 +155,17 @@ void testRequiresBleAddressAndAddressTypeForDirectReconnect() {
   TEST_ASSERT_FALSE(hasDirectBleReconnectIdentity(nullptr, true));
 }
 
+void testManualWakeDoesNotRestoreGuardAfterTransientSecurityFailure() {
+  TEST_ASSERT_TRUE(shouldTreatBleSecurityFailureAsStandby(
+      false, "BLE lost during security"));
+  TEST_ASSERT_TRUE(shouldTreatBleSecurityFailureAsStandby(
+      false, "Security wait failed"));
+  TEST_ASSERT_FALSE(shouldTreatBleSecurityFailureAsStandby(
+      true, "BLE lost during security"));
+  TEST_ASSERT_FALSE(shouldTreatBleSecurityFailureAsStandby(
+      false, "NimBLE connect failed err=13"));
+}
+
 void testBleCandidateDiscoveryIsOpenWithoutStoredIdentity() {
   TEST_ASSERT_TRUE(bleCandidateMatchesStoredIdentity("", "34:90:ea:cc:87:35"));
   TEST_ASSERT_TRUE(bleCandidateMatchesStoredIdentity(nullptr, "34:90:ea:cc:87:35"));
@@ -206,6 +218,35 @@ void testRuntimeProtocolSelectionSwitchesActiveProfile() {
   TEST_ASSERT_FALSE(activeRicohProtocolProfile().capabilities.wlanByUuid);
 
   selectRicohProtocolProfile(defaultRicohCameraGeneration());
+}
+
+void testPairingCodeInputBuildsSixDigitValue() {
+  PairingCodeInput input;
+  const uint8_t expectedDigits[] = {5, 8, 2, 4, 1, 5};
+  for (size_t digit = 0; digit < PairingCodeInput::kDigitCount; ++digit) {
+    for (uint8_t tap = 0; tap < expectedDigits[digit]; ++tap) {
+      input.incrementSelected();
+    }
+    if (digit + 1 < PairingCodeInput::kDigitCount) {
+      input.selectNext();
+    }
+  }
+
+  TEST_ASSERT_EQUAL_UINT32(582415, input.value());
+  TEST_ASSERT_EQUAL_UINT8(5, input.cursor());
+}
+
+void testPairingCodeInputWrapsDigitsAndCursor() {
+  PairingCodeInput input;
+  for (int i = 0; i < 10; ++i) {
+    input.incrementSelected();
+  }
+  TEST_ASSERT_EQUAL_UINT8(0, input.digits()[0]);
+
+  for (size_t i = 0; i < PairingCodeInput::kDigitCount; ++i) {
+    input.selectNext();
+  }
+  TEST_ASSERT_EQUAL_UINT8(0, input.cursor());
 }
 
 rvf::SystemHealthSnapshot healthyPreviewSnapshot() {
@@ -296,11 +337,14 @@ int main() {
   RUN_TEST(testLeavesNonNumericRicohWifiSsidUnchanged);
   RUN_TEST(testRejectsNonRicohWifiSsidForBleName);
   RUN_TEST(testRequiresBleAddressAndAddressTypeForDirectReconnect);
+  RUN_TEST(testManualWakeDoesNotRestoreGuardAfterTransientSecurityFailure);
   RUN_TEST(testBleCandidateDiscoveryIsOpenWithoutStoredIdentity);
   RUN_TEST(testBleCandidateMustMatchStoredIdentity);
   RUN_TEST(testGr3ProfileEnablesOnlyVerifiedOperations);
   RUN_TEST(testGr4ProfilePreservesExistingCapabilities);
   RUN_TEST(testRuntimeProtocolSelectionSwitchesActiveProfile);
+  RUN_TEST(testPairingCodeInputBuildsSixDigitValue);
+  RUN_TEST(testPairingCodeInputWrapsDigitsAndCursor);
   RUN_TEST(testSupervisorWaitsForIntervalAndIgnoresHealthyPreview);
   RUN_TEST(testSupervisorReportsPreviewClosed);
   RUN_TEST(testSupervisorIgnoresCameraSleepGuard);

@@ -33,6 +33,8 @@
 - 2026-06-27/28：代码注释记录 GR IV WLAN handles 与 Power State handles 来自 Android app / HCI logs 抓包。
 - 2026-07-16：GR III Ver.2.00 单机完成配对、UUID WLAN、LiveView、电源/休眠保护、手动唤醒、独立 AF 与无 AF 快门 E3 验证；GR IIIx 不由此推定兼容。
 - 当前代码：Button B 短按 `POST /v1/lens/focus` 并静默重开 LiveView；Button A 使用 `OperationRequest param=0 (NO_AF)`，GR IV 仍保留 Shooting Flavor 预写。
+- 2026-07-16：默认用户环境改为纯 `gr3-sticks3`，开机直接进入 GR III profile；首次配对六位码可在 StickS3 屏上用 A 加数字、B 换位、长按 A 提交，验证码不持久化、不写日志。`universal-sticks3` 仅保留为兼容/开发备用。
+- 2026-07-16：修复 GR III 关机后首次 A 手动唤醒的安全连接抖动被误判为再次休眠；manual-wake override 期间的 transient `BLE lost during security` 继续同一次自动重试，不恢复 Guard。
 
 ## TODO_UNVERIFIED
 

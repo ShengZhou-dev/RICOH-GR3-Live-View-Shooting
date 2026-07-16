@@ -24,6 +24,8 @@
 > [!WARNING]
 > **GR III Ver.2.00 adaptation status (2026-07-16):** One GR III body has passed end-to-end tests for secure pairing, bonded reconnect, UUID-based WLAN control, LiveView, power/operation monitoring, standby guard, manual wake, Button B focus-only operation, and Button A no-AF capture. GR IIIx, other bodies, and longer soak tests remain unverified.
 
+The default `gr3-sticks3` build is the standalone GR III user firmware. It boots directly into the GR III profile with no GR III / GR IV selector. `universal-sticks3` remains available only as an optional compatibility and development build.
+
 > [!NOTE]
 > Looking for details on the communication protocol or state machine? Read [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) for the architecture overview, and [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) for detailed BLE characteristics and handles.
 
@@ -62,7 +64,7 @@ platformio run --target upload --upload-port COM6
 2. Power on the StickS3. The screen will display scanning status. It automatically looks for BLE advertisements starting with `GR_`.
 3. Once found, the StickS3 initiates secure pairing (Bonding) and persists the bonded identity in NVS.
 
-The default `universal-sticks3` build displays a GR III / GR IV selector at startup. Tap Button A to switch, hold Button A to confirm, or leave it idle for two minutes to power off.
+On first pairing, enter the six-digit code shown by the camera on the StickS3: tap Button A to increment the selected digit, tap Button B to select the next digit, and hold Button A for about one second to submit. The digits are cleared immediately after submission and are never written to logs or storage. USB serial input remains a development fallback.
 
 ### 3. Automatic LiveView Startup
 1. After pairing completes, the StickS3 requests Wi-Fi ON and reads the dynamically generated passphrase and BSSID over BLE.
@@ -77,7 +79,9 @@ You can control the viewfinder's behavior using the buttons (Button A, Button B,
 
 | Physical Button | App State / Context | Triggered Action |
 | :--- | :--- | :--- |
-| **Button A** | Startup camera selector | Tap to switch GR III / GR IV; hold to confirm; two minutes idle powers off. |
+| **Button A** | First-pair code screen (Tap) | Increment the selected digit; wraps from `9` to `0`. |
+| **Button A** | First-pair code screen (Hold about 1s) | Submit the six-digit code. |
+| **Button B** | First-pair code screen (Tap) | Select the next digit; wraps from digit six to digit one. |
 | **Button A** | During LiveView (`LIVEVIEW_RUNNING`) | Sends the BLE `NO_AF` operation and captures at the current focus position. |
 | **Button A** | Standby Cooldown (`CAMERA_SLEEP_GUARD`) | Manually overrides the guard, resets the BLE stack, and attempts to wake/reconnect |
 | **Button B** | During LiveView (Short Press) | Sends focus-only `POST /v1/lens/focus`; GR III LiveView is silently reopened without a BLE reconnect. |

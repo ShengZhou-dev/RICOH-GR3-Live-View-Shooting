@@ -22,7 +22,7 @@
 </p>
 
 > [!WARNING]
-> **GR III Ver.2.00 适配分支说明（2026-07-16）**：已在一台 GR III Ver.2.00 上完成完整 UI 实机验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 实时取景、电源/操作模式监测、相机关机保护、Button A 手动唤醒、Button B 独立对焦及 Button A 无 AF 快门均成功。B 对焦会按 GR III 行为静默重开 HTTP LiveView，不触发 BLE 重连。跨机身、GR IIIx 与更长时间稳定性仍待验证。默认 `universal-sticks3` 固件可在启动界面选择 GR III 或 GR IV，两种机型的配对与 Wi-Fi 缓存相互独立；步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
+> **GR III Ver.2.00 适配分支说明（2026-07-16）**：已在一台 GR III Ver.2.00 上完成完整 UI 实机验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 实时取景、电源/操作模式监测、相机关机保护、Button A 手动唤醒、Button B 独立对焦及 Button A 无 AF 快门均成功。B 对焦会按 GR III 行为静默重开 HTTP LiveView，不触发 BLE 重连。跨机身、GR IIIx 与更长时间稳定性仍待验证。默认 `gr3-sticks3` 是直接启动 GR III 的独立用户固件，不显示 GR III / GR IV 选择页；`universal-sticks3` 仅作为兼容和开发备用。步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
 
 > [!NOTE]
 > 正在寻找硬件通信协议和状态机细节？请阅读 [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) 了解整体架构，以及 [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) 了解 BLE 协议详情。
@@ -57,14 +57,16 @@ platformio run --target upload
 platformio run --target upload --upload-port COM6
 ```
 
-默认构建会生成同时包含 GR III 和 GR IV profile 的通用固件：
+默认构建是 GR III Ver.2.00 独立用户固件，开机直接进入 GR III 连接流程：
 
 ```bash
-platformio run -e universal-sticks3 --target upload
+platformio run -e gr3-sticks3 --target upload
 platformio device monitor --baud 115200
 ```
 
-开机选择页中，短按 Button A 可切换 GR III / GR IV，长按 Button A 确认。固件不会自动进入高亮机型；连续 2 分钟无按键动作会自动关机。上次选择会被记住并在下次开机时默认高亮。首次配对 GR III 时，相机会显示六位码；在 USB 串口输入六位数字并回车。配对成功后，后续启动会复用绑定和独立的 GR III Wi-Fi 缓存。实时预览中短按 Button B 只对焦，短按 Button A 使用 BLE `NO_AF` 参数按当前焦点直接拍摄。
+首次配对时，相机会显示六位验证码，StickS3 会自动进入验证码输入页：短按 A 将当前数字加一，短按 B 移到下一位，长按 A 提交；B 可循环回到前面的数字修改。验证码提交后立即从内存清除，不写入日志或存储。配对成功后，后续启动会复用绑定和 GR III Wi-Fi 缓存。USB 串口输入六位数字并回车仍保留为开发备用，但正常使用不再需要电脑。
+
+如需兼容/开发用的 GR III / GR IV 启动选择版，可显式编译 `universal-sticks3`；它不再是默认用户固件。
 
 ### 2. 首次扫描与安全配对
 1. 打开理光 GR 相机，并在菜单设置中启用 **蓝牙连接 (Bluetooth)**。
@@ -84,7 +86,9 @@ platformio device monitor --baud 115200
 
 | 实体按键 | 状态场景 | 触发行为描述 |
 | :--- | :--- | :--- |
-| **Button A** | 开机机型选择页 | 短按切换 GR III / GR IV；长按确认；连续 2 分钟无操作则自动关机。 |
+| **Button A** | 首次配对验证码页（短按） | 将当前选中的数字加一，`9` 后回到 `0`。 |
+| **Button A** | 首次配对验证码页（长按约 1 秒） | 提交六位验证码并开始认证。 |
+| **Button B** | 首次配对验证码页（短按） | 移到下一位；第六位之后循环回第一位。 |
 | **Button A** | 实时预览中 (`LIVEVIEW_RUNNING`) | 使用 BLE `OperationRequest` 的 `NO_AF` 参数按当前焦点直接拍摄；GR IV 仍保留其已验证的 `ShootingFlavor=IMMEDIATE` 预写流程。 |
 | **Button A** | 防误唤醒休眠状态 (`CAMERA_SLEEP_GUARD`) | 手动清除 Guard 冷却，强行重建 BLE 连接栈并唤醒/重连相机 |
 | **Button B** | 实时预览中（短按） | 通过 `POST /v1/lens/focus` 独立自动对焦，不拍照；GR III 关闭旧 LiveView 后，固件会静默重开取景流。 |

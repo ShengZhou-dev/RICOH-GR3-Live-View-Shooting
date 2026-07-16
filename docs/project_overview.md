@@ -6,7 +6,8 @@
 
 ## 已从代码确认的事实
 
-- `platformio.ini` 默认环境：`universal-sticks3`。
+- `platformio.ini` 默认环境：`gr3-sticks3`，直接启动 GR III profile，不显示机型选择页，并支持 StickS3 屏上六位验证码输入。
+- `universal-sticks3` 保留为 GR III / GR IV 兼容和开发备用环境。
 - Platform：`espressif32@6.12.0`。
 - Board：`esp32-s3-devkitc-1`。
 - Framework：Arduino。

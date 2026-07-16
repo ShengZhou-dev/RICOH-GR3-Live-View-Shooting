@@ -283,6 +283,34 @@ Button B long-press remains pairing reset. The short action is emitted only on
 release and is suppressed after the long-press threshold, so a reset does not
 also send a focus request.
 
+## Experiment GR3-E3-011
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | standalone `gr3-sticks3` |
+| Startup behavior | booted directly into the GR III profile with no camera selector |
+| First-pair input | six digits entered on the StickS3 using A increment, B next, and A hold submit |
+| Security behavior | code submitted through the authenticated keyboard-input pairing path; code was not printed or persisted |
+| User result | pairing reported successful |
+| Evidence level | E3 integrated first-pair UI path on one GR III Ver.2.00 body |
+
+## Experiment GR3-E3-012
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | standalone `gr3-sticks3` |
+| Initial state | LiveView running, camera then powered off; Power/Operation evidence entered Guard |
+| User input | one Button A press at Guard |
+| Startup transient | first BLE attempt ended with `BLE lost during security` while the camera was waking |
+| Fixed behavior | manual-wake override kept the same wake request active and automatically retried without restoring Guard |
+| Recovery | second internal BLE attempt authenticated, Operation Mode confirmed `CAPTURE`, cached Wi-Fi connected, HTTP props succeeded and LiveView reopened |
+| Recovery time | approximately 21 seconds from the single A press to `PREVIEW_RUNNING` in this sample |
+| Evidence level | E3 integrated single-press wake regression on one GR III Ver.2.00 body |
+
 ## Experiment record template
 
 ```text

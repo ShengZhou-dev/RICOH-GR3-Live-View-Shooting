@@ -47,7 +47,9 @@ COM 端口按实际设备替换。
 
 1. **首次配对**
    - 擦除 NVS/flash 后启动。
-   - 期望：扫描、配对、安全连接、保存 BLE 身份、打开 Wi-Fi、进入 LiveView。
+   - 期望：纯 GR III 固件不出现机型选择页；相机显示六位码后，StickS3 出现验证码输入页。
+   - 使用 A 加数字、B 换位、长按 A 提交；验证码不得写入日志或 NVS。
+   - 配对成功后保存 BLE 身份、打开 Wi-Fi 并进入 LiveView。
 2. **已配对直连**
    - StickS3 重启，相机处于工作状态。
    - 期望：优先直连保存的 BLE 地址，Wi-Fi cache 可短超时尝试，失败后 fresh BLE 参数回退。
@@ -56,7 +58,8 @@ COM 端口按实际设备替换。
    - 期望：不发送 Wi-Fi ON，进入 CAMERA_SLEEP_GUARD。
 4. **手动唤醒**
    - Guard 冷却结束后按 Button A。
-   - 期望：重建 BLE stack，手动唤醒流程启动。
+   - 期望：重建 BLE stack，并用这一次 A 完成自动重试和 LiveView 恢复。
+   - 若相机启动瞬间出现 `BLE lost during security`，manual-wake override 不得恢复 Guard，也不得要求第二次 A。
 5. **Button B 独立对焦**
    - LiveView 正常运行时短按 Button B。
    - 期望：相机完成 AF 但不拍照；日志包含 `HTTP_FOCUS,status=200`、`focus_status=ok` 和 `preview_reopen=ok`。
