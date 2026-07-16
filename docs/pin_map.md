@@ -8,6 +8,7 @@
 | M5PM1 I2C 地址 | `M5PM1_DEFAULT_ADDR` | 来自 M5PM1 库，代码未展开具体值 |
 | M5PM1 I2C 频率 | `M5PM1_I2C_FREQ_100K` | 100kHz |
 | Button A | `src/buttons.cpp` | `M5.BtnA.wasPressed()` |
+| Button B / KEY2 | `src/buttons.cpp` | `M5.BtnB.isPressed()`，并以 GPIO 12 低电平作为当前 StickS3 fallback |
 | Power button | `src/buttons.cpp` / `src/main.cpp` | `M5.BtnPWR.wasHold()` + `M5PM1.btnGetState()` |
 | LCD | `src/display.cpp` / `src/jpeg_decoder.cpp` | M5Unified / M5.Display / M5Canvas，未在代码中硬编码 SPI GPIO |
 | USB CDC serial | `platformio.ini` | `ARDUINO_USB_CDC_ON_BOOT=1` |
@@ -15,6 +16,7 @@
 ## TODO_UNVERIFIED
 
 - Button A 的实际 GPIO 编号。
+- Button B 经 M5Unified 映射时的实际 GPIO 编号；仅 fallback 路径明确为 GPIO 12。
 - Power button 的实际 GPIO / PMIC event 连接方式。
 - LCD SPI pins、backlight pin、reset pin。
 - I2C SDA/SCL 对应 ESP32-S3 GPIO 编号。

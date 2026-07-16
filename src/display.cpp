@@ -395,11 +395,15 @@ void DisplayUi::drawStatusLines(const char* line1, const char* line2, const char
     const char* s3 = safeText(line3);
     const char* s4 = safeText(line4);
 
-    const bool bleStopped = statusContains(s1, s2, s3, s4, "BLE UNAVAILABLE") ||
+    const bool cameraSleeping = statusContains(s1, s2, s3, s4, "CAMERA SLEEPING") ||
+                                statusContains(s1, s2, s3, s4, "CAMERA STANDBY") ||
+                                statusContains(s1, s2, s3, s4, "PRESS A TO WAKE");
+
+    const bool bleStopped = cameraSleeping ||
+                            statusContains(s1, s2, s3, s4, "BLE UNAVAILABLE") ||
                             statusContains(s1, s2, s3, s4, "SCAN STOP") ||
                             statusContains(s1, s2, s3, s4, "STOPPED") ||
                             statusContains(s1, s2, s3, s4, "ATTEMPTS EXHAUSTED") ||
-                            statusContains(s1, s2, s3, s4, "CAMERA STANDBY") ||
                             statusContains(s1, s2, s3, s4, "AUTO WAKE") ||
                             statusContains(s1, s2, s3, s4, "COOLDOWN");
 
@@ -466,12 +470,26 @@ void DisplayUi::drawStatusLines(const char* line1, const char* line2, const char
     _canvas.fillCircle(titleX + titleW + 11, y + 21, 4, bleConnected ? COLOR_GREEN : COLOR_RED);
     drawStickBatteryText(x + w - 8, y + 8, COLOR_WHITE, COLOR_CARD);
 
-    _canvas.setTextSize(2);
-    const int16_t statusW = static_cast<int16_t>(strlen(bleStatus) * 12);
-    const int16_t statusX = static_cast<int16_t>((_width - statusW) / 2);
     _canvas.setTextColor(COLOR_WHITE, COLOR_CARD);
-    _canvas.setCursor(statusX, y + h - 29);
-    _canvas.print(bleStatus);
+    if (cameraSleeping) {
+        const char* sleepingText = "CAMERA SLEEPING";
+        _canvas.setTextSize(2);
+        const int16_t sleepingW = static_cast<int16_t>(strlen(sleepingText) * 12);
+        _canvas.setCursor(static_cast<int16_t>((_width - sleepingW) / 2), y + h - 39);
+        _canvas.print(sleepingText);
+
+        const char* wakeText = "PRESS A TO WAKE";
+        _canvas.setTextSize(1);
+        const int16_t wakeW = static_cast<int16_t>(strlen(wakeText) * 6);
+        _canvas.setCursor(static_cast<int16_t>((_width - wakeW) / 2), y + h - 17);
+        _canvas.print(wakeText);
+    } else {
+        _canvas.setTextSize(2);
+        const int16_t statusW = static_cast<int16_t>(strlen(bleStatus) * 12);
+        const int16_t statusX = static_cast<int16_t>((_width - statusW) / 2);
+        _canvas.setCursor(statusX, y + h - 29);
+        _canvas.print(bleStatus);
+    }
 }
 // Graphic helper to draw WiFi RSSI strength bars
 void DisplayUi::drawWifiIcon(int16_t x, int16_t y, int32_t rssi) {

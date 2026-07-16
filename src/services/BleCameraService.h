@@ -34,10 +34,12 @@ public:
     bool isConnected() const;
     bool shutterReady() const;
 
+    Result prepareShutter();
     Result shoot(bool autofocus = true);
     Result openWifi();
     Result readPowerState(RicohCameraPowerState& state);
     Result readOperationMode(RicohCameraOperationMode& mode);
+    Result enterCaptureMode();
     Result enablePowerStateNotify();
     bool consumePowerOffNotification();
     Result waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs);

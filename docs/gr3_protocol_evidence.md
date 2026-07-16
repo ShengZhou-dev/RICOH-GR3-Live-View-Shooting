@@ -244,6 +244,45 @@ and is cleared on disconnect. It does not persist or hard-code target handles.
 GR III still uses Operation Request alone; GR IV retains its verified Shooting
 Flavor pre-write.
 
+## Experiment GR3-E3-009
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | `universal-sticks3` |
+| Scope | Power State notify, Operation Mode, standby guard and manual wake |
+| Power-off result | LiveView/Wi-Fi/BLE closed; UI remained at `CAMERA SLEEPING` / `PRESS A TO WAKE`; automatic reconnect stayed stopped |
+| Manual-wake result | Button A rebuilt BLE, used the GR III wake fast path, confirmed `CAPTURE`, reopened Wi-Fi and restored LiveView |
+| User result | repeated power-off, standby and manual-wake checks reported stable and passed |
+| Evidence level | E3 integrated power-policy path on one GR III Ver.2.00 body |
+
+GR III disconnect reason `0x213` was not sufficiently specific by itself.
+The integrated guard therefore relies on the verified Power `0x00`
+notification and standby Operation Mode evidence instead of treating every
+GR III `0x213` as camera power-off.
+
+## Experiment GR3-E3-010
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | `universal-sticks3` |
+| Button B request | empty-body `POST /v1/lens/focus` |
+| Focus response | HTTP 200 in 71 ms; JSON contained `errCode=200` and a `captureId` |
+| Physical focus result | user confirmed autofocus completed without an unintended photograph |
+| LiveView behavior | camera closed the old stream; direct background reopen succeeded in 1,106 ms; total focus action 1,177 ms |
+| Recovery result | no `PREVIEW_RUNNING -> BLE_READY` transition and no BLE connection screen |
+| Button A request | GR III Operation Request `{Start Shooting, NO_AF}` (`param=0`) |
+| Button A timing | BLE write 111 ms; total firmware dispatch 112 ms in the captured sample |
+| Physical capture result | user confirmed successful photograph without a second autofocus cycle |
+| Evidence level | E3 integrated split-focus/shutter path on one GR III Ver.2.00 body |
+
+Button B long-press remains pairing reset. The short action is emitted only on
+release and is suppressed after the long-press threshold, so a reset does not
+also send a focus request.
+
 ## Experiment record template
 
 ```text

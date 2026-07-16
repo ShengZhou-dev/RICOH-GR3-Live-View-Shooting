@@ -29,7 +29,12 @@ constexpr uint32_t POWER_BUTTON_POLL_MS = 50;
 constexpr uint32_t POWER_BUTTON_HOLD_MS = 1200;
 constexpr uint32_t POWER_BUTTON_RELEASE_WAIT_MS = 3000;
 constexpr uint8_t KEY2_FALLBACK_GPIO = 12;
+constexpr uint32_t KEY2_SHORT_PRESS_MIN_MS = 30;
 constexpr uint32_t KEY2_PAIRING_RESET_HOLD_MS = 3000;
+constexpr uint32_t FOCUS_TIMEOUT_MS = 3500;
+constexpr uint32_t FOCUS_PREVIEW_REOPEN_TIMEOUT_MS = 2500;
+constexpr uint32_t FOCUS_PREVIEW_REOPEN_RETRY_MS = 100;
+constexpr uint8_t FOCUS_PREVIEW_REOPEN_ATTEMPTS = 2;
 constexpr uint32_t PROPS_REFRESH_INTERVAL_MS = 60000;
 
 #ifndef JPEG_SCALE_POLICY

@@ -2,7 +2,7 @@
 
 ## 适用范围
 
-以下信息从当前代码、README 和配置常量提取。README 声明协议以 RICOH GR IV HDF 实测为准；GR III / GR II 当前不可用。
+以下信息从当前代码、README、配置常量和实机证据提取。GR IV 使用已验证的 handle profile；GR III Ver.2.00 使用按 UUID 发现的独立 profile。GR II 当前不可用。
 
 ## BLE 服务 UUID
 
@@ -36,6 +36,8 @@
 | Power ON value | `0x01` | 代码映射为 `RicohCameraPowerState::On` |
 | Power OFF value | `0x00` | 代码映射为 `OffOrShuttingDown` |
 
+GR III 不复用上述数值 handle。WLAN、Power State 和 Operation Mode 均按已验证 UUID 发现 characteristic；观察到的动态 handle 不作为协议契约记录。
+
 ## Operation Mode 映射
 
 从 `src/ricoh_ble_client.cpp::readOperationMode()` 确认：
@@ -49,7 +51,7 @@
 | `0x04` | `POWER_OFF_TRANSFER` |
 | other | `UNKNOWN` |
 
-`src/main.cpp::isCameraStandbyOperationMode()` 将 `BLE_STARTUP` 和 `POWER_OFF_TRANSFER` 视为待机/关机相关状态。
+`src/main.cpp::isCameraStandbyOperationMode()` 将 `BLE_STARTUP` 和 `POWER_OFF_TRANSFER` 视为待机/关机相关状态；GR III Ver.2.00 还将实测关机转换中的 `OTHER` 视为保护态。
 
 ## 扫描与连接
 
@@ -70,10 +72,17 @@
 从 `src/ricoh_ble_client.cpp::shoot()` 确认：
 
 - Shooting Service：`9F00F387-8345-4BBC-8B92-B87B52E3091A`
-- 写 Shooting Flavor：`0x00`，含义为 IMMEDIATE。
+- GR IV 写 Shooting Flavor `0x00`（IMMEDIATE）；GR III 不做该预写。
 - 写 Operation Request：`{0x01, param}`。
 - `param=0x01` 表示 autofocus，`param=0x00` 表示 no AF。
-- 当前 Button A 调用 `bleCamera.shoot(true)`。
+- 当前 Button A 调用 `bleCamera.shoot(false)`，按当前焦点直接拍摄。
+
+## 独立对焦
+
+- Button B 短按发送空请求体的 `POST /v1/lens/focus`，不发送 BLE 拍摄命令。
+- GR III Ver.2.00 实测返回 HTTP 200 与 `captureId`，完成 AF 但不保存照片。
+- 该请求会关闭旧 `/v1/liveview` 连接；固件在后台直接重开 HTTP LiveView，不经过 BLE/Wi-Fi 全链路恢复。
+- Button B 长按 3 秒仍是清除 BLE 配对，不会在松开时补触发短按对焦。
 
 ## 相机电源状态判断规则
 
@@ -81,12 +90,12 @@
 - Power State `0x01` 不足以证明相机处于拍摄可用状态；还必须读取 Operation Mode。
 - `BLE_STARTUP` / `POWER_OFF_TRANSFER` 下自动流程必须进入 `CAMERA_SLEEP_GUARD`，不得写 WLAN ON。
 - Power State `0x00` 通知会触发 guard。
-- 断连 reason `0x213` 或 `0x215` 会被视为 power-off/user remote disconnect 候选，并触发 guard（具体含义以当前代码常量为准）。
+- GR III 上裸 `0x213` 也可能是普通链路丢失，因此不单独作为关机证据；Power State `0x00` 通知和待机 Operation Mode 是可靠 guard 信号。GR IV 保留既有断连 reason 策略。
 
 ## TODO_UNVERIFIED
 
 - UUID/handle 是否适用于所有 GR IV 非 HDF 机型。
-- GR III / GR II 的等价协议、handle 和状态值。
+- GR IIIx、其他 GR III 固件版本与其他机身是否复用当前 UUID profile。
 - `0x03 OTHER` 的具体相机语义。
 - Passkey 的相机侧交互细节；代码中存在 passkey request 和 confirm passkey 流程，但完整 UX 需实机日志确认。
 

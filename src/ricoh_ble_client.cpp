@@ -43,6 +43,10 @@ std::atomic<int> g_lastDisconnectReason{0};
 std::atomic<int> g_powerOffDisconnectReason{0};
 std::atomic<int> g_powerStateNotifyValue{-1};
 std::atomic<bool> g_powerOffNotifyPending{false};
+#ifdef RICOH_ENABLE_GR3_CONTROL_PROBE
+std::atomic<int> g_gr3ProbePowerNotify{-1};
+std::atomic<int> g_gr3ProbeOperationModeNotify{-1};
+#endif
 std::atomic<uint32_t> g_pairingPasskey{123456};
 #ifdef RICOH_ENABLE_INTERACTIVE_PAIRING
 std::atomic<uint16_t> g_pendingPasskeyConnHandle{BLE_HS_CONN_HANDLE_NONE};
@@ -633,6 +637,24 @@ void configureRicohSecurity(const RicohProtocolProfile& profile) {
   NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RPA_PUBLIC_DEFAULT);
 }
 
+void ricohUuidPowerNotifyCallback(NimBLERemoteCharacteristic*,
+                                  uint8_t* data,
+                                  size_t length,
+                                  bool) {
+  if (data == nullptr || length == 0) {
+    return;
+  }
+
+  const uint8_t value = data[0];
+  g_powerStateNotifyValue.store(value);
+  Serial.printf("BLE: power notify uuid value=0x%02X\n", value);
+  if (value == 0x00 || value == 0x02) {
+    g_powerOffNotifyPending.store(true);
+  } else if (value == 0x01) {
+    g_powerOffNotifyPending.store(false);
+  }
+}
+
 struct WriteContext {
   volatile bool done = false;
   volatile int status = BLE_HS_EUNKNOWN;
@@ -1151,24 +1173,11 @@ bool RicohBleClient::connect(const RicohBleDeviceInfo& info, const RicohBleConne
   // stream; warming this cache here keeps the first Button A press as fast as
   // every subsequent press. A discovery failure does not block LiveView: shoot()
   // retains a lazy retry path and will report the precise error if A is pressed.
-  if (supportsShutter()) {
-    String shutterPrepareError;
-    uint32_t serviceLookupMs = 0;
-    uint32_t characteristicLookupMs = 0;
-    const uint32_t shutterPrepareStartedAt = millis();
-    if (prepareShutterCharacteristics(shutterPrepareError,
-                                      &serviceLookupMs,
-                                      &characteristicLookupMs)) {
-      Serial.printf("BLE: shutter control prepared profile=%s service_ms=%lu characteristic_ms=%lu total_ms=%lu\n",
-                    protocolProfile().id,
-                    static_cast<unsigned long>(serviceLookupMs),
-                    static_cast<unsigned long>(characteristicLookupMs),
-                    static_cast<unsigned long>(millis() - shutterPrepareStartedAt));
-    } else {
-      Serial.printf("BLE: shutter control prepare deferred profile=%s error=%s\n",
-                    protocolProfile().id,
-                    shutterPrepareError.c_str());
-    }
+  if (supportsShutter() && options.prepareShutter) {
+    prepareShutter();
+  } else if (supportsShutter()) {
+    Serial.printf("BLE: shutter control deferred until camera online profile=%s\n",
+                  protocolProfile().id);
   }
 
   _lastFailureResourceExhausted = false;
@@ -1318,6 +1327,24 @@ bool RicohBleClient::dumpGattInventory(Print& output, RicohGattInventorySummary&
 #endif
 
 #ifdef RICOH_ENABLE_GR3_CONTROL_PROBE
+void gr3ProbePowerNotifyCallback(NimBLERemoteCharacteristic*,
+                                 uint8_t* data,
+                                 size_t length,
+                                 bool) {
+  if (data != nullptr && length > 0) {
+    g_gr3ProbePowerNotify.store(data[0]);
+  }
+}
+
+void gr3ProbeOperationModeNotifyCallback(NimBLERemoteCharacteristic*,
+                                         uint8_t* data,
+                                         size_t length,
+                                         bool) {
+  if (data != nullptr && length > 0) {
+    g_gr3ProbeOperationModeNotify.store(data[0]);
+  }
+}
+
 bool RicohBleClient::probeGr3ControlSurface(RicohGr3ControlProbeResult& result) {
   result = RicohGr3ControlProbeResult{};
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
@@ -1391,6 +1418,59 @@ bool RicohBleClient::probeGr3ControlSurface(RicohGr3ControlProbeResult& result) 
 
   _lastError = "";
   return true;
+}
+
+bool RicohBleClient::enableGr3ControlProbeNotifications() {
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  NimBLERemoteService* cameraService =
+      client->getService(NimBLEUUID(RICOH_BLE_CAMERA_SERVICE_UUID));
+  if (cameraService == nullptr) {
+    _lastError = "GR III camera service unavailable";
+    return false;
+  }
+
+  NimBLERemoteCharacteristic* cameraPower =
+      cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_CAMERA_POWER_UUID));
+  NimBLERemoteCharacteristic* operationMode =
+      cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_OPERATION_MODE_UUID));
+  if (cameraPower == nullptr || !cameraPower->canNotify()) {
+    _lastError = "GR III Camera Power notify unavailable";
+    return false;
+  }
+  if (operationMode == nullptr || !operationMode->canNotify()) {
+    _lastError = "GR III Operation Mode notify unavailable";
+    return false;
+  }
+
+  g_gr3ProbePowerNotify.store(-1);
+  g_gr3ProbeOperationModeNotify.store(-1);
+  if (!cameraPower->subscribe(true, gr3ProbePowerNotifyCallback, true)) {
+    _lastError = "GR III Camera Power subscribe failed";
+    return false;
+  }
+  if (!operationMode->subscribe(true, gr3ProbeOperationModeNotifyCallback, true)) {
+    cameraPower->unsubscribe(true);
+    _lastError = "GR III Operation Mode subscribe failed";
+    return false;
+  }
+
+  _lastError = "";
+  Serial.printf("GR3CTRL_NOTIFY_SUBSCRIBED,power_handle=%u,mode_handle=%u\n",
+                static_cast<unsigned>(cameraPower->getHandle()),
+                static_cast<unsigned>(operationMode->getHandle()));
+  return true;
+}
+
+bool RicohBleClient::consumeGr3ControlProbeNotifications(int& powerValue,
+                                                         int& operationModeValue) {
+  powerValue = g_gr3ProbePowerNotify.exchange(-1);
+  operationModeValue = g_gr3ProbeOperationModeNotify.exchange(-1);
+  return powerValue >= 0 || operationModeValue >= 0;
 }
 #endif
 
@@ -1610,6 +1690,39 @@ bool RicohBleClient::supportsShutter() const {
   return protocolProfile().capabilities.shutter;
 }
 
+bool RicohBleClient::prepareShutter() {
+  if (!supportsShutter()) {
+    _lastError = String("BLE shutter is not verified for profile ") + protocolProfile().id;
+    return false;
+  }
+  if (!isConnected()) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  String shutterPrepareError;
+  uint32_t serviceLookupMs = 0;
+  uint32_t characteristicLookupMs = 0;
+  const uint32_t shutterPrepareStartedAt = millis();
+  if (!prepareShutterCharacteristics(shutterPrepareError,
+                                     &serviceLookupMs,
+                                     &characteristicLookupMs)) {
+    _lastError = shutterPrepareError;
+    Serial.printf("BLE: shutter control prepare deferred profile=%s error=%s\n",
+                  protocolProfile().id,
+                  shutterPrepareError.c_str());
+    return false;
+  }
+
+  _lastError = "";
+  Serial.printf("BLE: shutter control prepared profile=%s service_ms=%lu characteristic_ms=%lu total_ms=%lu\n",
+                protocolProfile().id,
+                static_cast<unsigned long>(serviceLookupMs),
+                static_cast<unsigned long>(characteristicLookupMs),
+                static_cast<unsigned long>(millis() - shutterPrepareStartedAt));
+  return true;
+}
+
 bool RicohBleClient::openWifi() {
 #if defined(RICOH_ENABLE_GR3_WIFI_PROBE) || defined(RICOH_CAMERA_PROFILE_GR3) || defined(RICOH_CAMERA_PROFILE_RUNTIME)
   if (protocolProfile().capabilities.wlanByUuid) {
@@ -1653,7 +1766,24 @@ bool RicohBleClient::readPowerState(RicohCameraPowerState& state) {
 
   std::vector<uint8_t> value;
   String err;
-  if (!readHandleWithResponse(client, RICOH_BLE_GR4_POWER_STATE_HANDLE, value, err)) {
+  uint16_t valueHandle = RICOH_BLE_GR4_POWER_STATE_HANDLE;
+  const bool gr3UuidPath = protocolProfile().generation == RicohCameraGeneration::Gr3;
+  if (gr3UuidPath) {
+    NimBLERemoteService* cameraService =
+        client->getService(NimBLEUUID(RICOH_BLE_CAMERA_SERVICE_UUID));
+    if (cameraService == nullptr) {
+      _lastError = "GR III camera service unavailable";
+      return false;
+    }
+    NimBLERemoteCharacteristic* cameraPower =
+        cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_CAMERA_POWER_UUID));
+    if (cameraPower == nullptr || !cameraPower->canRead()) {
+      _lastError = "GR III Camera Power read unavailable";
+      return false;
+    }
+    valueHandle = cameraPower->getHandle();
+  }
+  if (!readHandleWithResponse(client, valueHandle, value, err)) {
     _lastError = String("BLE power read failed: ") + err;
     return false;
   }
@@ -1663,15 +1793,16 @@ bool RicohBleClient::readPowerState(RicohCameraPowerState& state) {
   }
 
   const uint8_t code = value[0];
-  Serial.printf("BLE: power handle=0x%04X read value=0x%02X\n",
-                RICOH_BLE_GR4_POWER_STATE_HANDLE,
+  Serial.printf("BLE: power profile=%s handle=0x%04X read value=0x%02X\n",
+                protocolProfile().id,
+                valueHandle,
                 code);
-  if (code == RICOH_BLE_GR4_POWER_STATE_ON_VALUE) {
+  if (code == 0x01) {
     state = RicohCameraPowerState::On;
     _lastError = "";
     return true;
   }
-  if (code == RICOH_BLE_GR4_POWER_STATE_OFF_VALUE) {
+  if (code == 0x00 || (gr3UuidPath && code == 0x02)) {
     state = RicohCameraPowerState::OffOrShuttingDown;
     _lastError = "";
     return true;
@@ -1739,6 +1870,46 @@ bool RicohBleClient::readOperationMode(RicohCameraOperationMode& mode) {
   return true;
 }
 
+bool RicohBleClient::enterCaptureMode() {
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (protocolProfile().generation != RicohCameraGeneration::Gr3) {
+    _lastError = String("BLE capture-mode write is not enabled for profile ") + protocolProfile().id;
+    return false;
+  }
+  if (!isConnected() || client == nullptr) {
+    _lastError = "BLE not connected";
+    return false;
+  }
+
+  NimBLERemoteService* cameraService =
+      client->getService(NimBLEUUID(RICOH_BLE_CAMERA_SERVICE_UUID));
+  if (cameraService == nullptr) {
+    _lastError = "GR III camera service unavailable";
+    return false;
+  }
+  NimBLERemoteCharacteristic* operationMode =
+      cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_OPERATION_MODE_UUID));
+  if (operationMode == nullptr || !operationMode->canWrite()) {
+    _lastError = "GR III Operation Mode write unavailable";
+    return false;
+  }
+
+  const uint8_t captureMode = 0x00;
+  String error;
+  if (!writeCharacteristicValue(operationMode,
+                                &captureMode,
+                                sizeof(captureMode),
+                                "GR III capture mode",
+                                error)) {
+    _lastError = error;
+    return false;
+  }
+
+  _lastError = "";
+  Serial.println("BLE: GR III Operation Mode Capture requested by UUID");
+  return true;
+}
+
 bool RicohBleClient::enablePowerStateNotify() {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
   if (!protocolProfile().capabilities.powerStateNotify) {
@@ -1748,6 +1919,33 @@ bool RicohBleClient::enablePowerStateNotify() {
   if (!isConnected() || client == nullptr) {
     _lastError = "BLE not connected";
     return false;
+  }
+
+  if (protocolProfile().generation == RicohCameraGeneration::Gr3) {
+    NimBLERemoteService* cameraService =
+        client->getService(NimBLEUUID(RICOH_BLE_CAMERA_SERVICE_UUID));
+    if (cameraService == nullptr) {
+      _lastError = "GR III camera service unavailable";
+      return false;
+    }
+    NimBLERemoteCharacteristic* cameraPower =
+        cameraService->getCharacteristic(NimBLEUUID(RICOH_BLE_CAMERA_POWER_UUID));
+    if (cameraPower == nullptr || !cameraPower->canNotify()) {
+      _lastError = "GR III Camera Power notify unavailable";
+      return false;
+    }
+
+    g_powerStateNotifyValue.store(-1);
+    g_powerOffNotifyPending.store(false);
+    if (!cameraPower->subscribe(true, ricohUuidPowerNotifyCallback, true)) {
+      _lastError = "GR III Camera Power subscribe failed";
+      return false;
+    }
+
+    _lastError = "";
+    Serial.printf("BLE: power notify enabled profile=gr3 uuid_handle=0x%04X\n",
+                  cameraPower->getHandle());
+    return true;
   }
 
   const uint8_t payload[] = {0x01, 0x00};

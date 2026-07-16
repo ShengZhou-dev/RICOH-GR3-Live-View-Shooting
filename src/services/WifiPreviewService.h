@@ -32,7 +32,8 @@ public:
     bool isWifiConnected() const;
 
     Result fetchProps(CameraProps& props, uint32_t timeoutMs);
-    Result startPreview();
+    Result focus(uint32_t timeoutMs);
+    Result startPreview(uint32_t timeoutMs = 5000);
     void stopPreview();
     bool isPreviewRunning() const;
     int readFrame(uint8_t* dst, size_t len);

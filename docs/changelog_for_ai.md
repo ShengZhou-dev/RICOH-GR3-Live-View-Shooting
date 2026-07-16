@@ -31,8 +31,8 @@
 ## 历史事实索引
 
 - 2026-06-27/28：代码注释记录 GR IV WLAN handles 与 Power State handles 来自 Android app / HCI logs 抓包。
-- 当前 README：GR IV 与 GR IV HDF 已验证可用，GR III/GR II 不可用。
-- 当前代码：Button A 使用 RICOH Shooting Service 的 ShootingFlavor + OperationRequest。
+- 2026-07-16：GR III Ver.2.00 单机完成配对、UUID WLAN、LiveView、电源/休眠保护、手动唤醒、独立 AF 与无 AF 快门 E3 验证；GR IIIx 不由此推定兼容。
+- 当前代码：Button B 短按 `POST /v1/lens/focus` 并静默重开 LiveView；Button A 使用 `OperationRequest param=0 (NO_AF)`，GR IV 仍保留 Shooting Flavor 预写。
 
 ## TODO_UNVERIFIED
 

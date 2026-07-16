@@ -63,14 +63,17 @@ bool cameraRecoveryInProgress = false;
 bool setupCameraFlowActive = false;
 bool key2PairingResetRequested = false;
 bool cameraAutoWakeBlocked = false;
+uint32_t cameraAutoWakeCooldownUntil = 0;
 int cameraAutoWakeDisconnectReason = 0;
 uint32_t cameraPowerProbeBackoffUntil = 0;
+bool cameraManualWakeOverride = false;
 RicohCameraPowerState cameraPowerState = RicohCameraPowerState::Unknown;
 RicohCameraOperationMode cameraOperationMode = RicohCameraOperationMode::Unknown;
 uint32_t lastPropsAt = 0;
 uint32_t decodedFrames = 0;
 uint32_t lastShutterButtonDetectedAt = 0;
 uint32_t lastShutterButtonPollGapMs = 0;
+String lastFocusActionError;
 uint32_t fpsWindowStart = 0;
 uint32_t fpsWindowFrames = 0;
 float currentFps = 0.0f;
@@ -197,8 +200,14 @@ const char* cameraOperationModeName(RicohCameraOperationMode mode) {
 }
 
 bool isCameraStandbyOperationMode(RicohCameraOperationMode mode) {
-  return mode == RicohCameraOperationMode::BleStartup ||
-         mode == RicohCameraOperationMode::PowerOffTransfer;
+  if (mode == RicohCameraOperationMode::BleStartup ||
+      mode == RicohCameraOperationMode::PowerOffTransfer) {
+    return true;
+  }
+  // GR III Ver.2.00 reports Other (3) during its verified normal power-off
+  // transition. Do not start Wi-Fi from this transitional/unsupported mode.
+  return activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3 &&
+         mode == RicohCameraOperationMode::Other;
 }
 
 rvf::CameraPowerStatus toPolicyPowerStatus(RicohCameraPowerState state) {
@@ -414,14 +423,24 @@ bool timeReached(uint32_t deadlineMs) {
 }
 
 bool isCameraPowerOffDisconnectReason(int reason) {
+  // On GR III, reason 0x213 was observed both during ordinary link loss and
+  // normal power-off. The verified UUID Power=0 notification is the reliable
+  // guard trigger, so a bare disconnect reason remains generic link loss.
+  if (activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3) {
+    return false;
+  }
   return reason == RICOH_BLE_DISCONNECT_REMOTE_USER ||
          reason == RICOH_BLE_DISCONNECT_REMOTE_POWER_OFF;
 }
 
 bool cameraSleepGuardActive() {
-  // Camera-off wait mode is observability only: it must not block the
-  // controller from periodically scanning and probing BLE again.
-  return false;
+  return cameraAutoWakeBlocked;
+}
+
+bool cameraSleepGuardCooldownActive() {
+  return cameraAutoWakeBlocked &&
+         cameraAutoWakeCooldownUntil != 0 &&
+         !timeReached(cameraAutoWakeCooldownUntil);
 }
 
 bool cameraPowerProbeBackoffActive() {
@@ -445,7 +464,13 @@ void scheduleCameraPowerProbeBackoff(const char* source) {
 }
 
 void showCameraSleepGuardStatus(bool force = false) {
-  showStatusIfChanged("Camera standby", "Waiting power on", "Auto scan active", preferredBleName(), force);
+  String line2 = "Auto reconnect stopped";
+  if (cameraSleepGuardCooldownActive()) {
+    const uint32_t remainingSeconds =
+        (cameraAutoWakeCooldownUntil - millis() + 999) / 1000;
+    line2 = String("Ready in ") + remainingSeconds + "s";
+  }
+  showStatusIfChanged("Camera sleeping", line2, "Press A to wake", preferredBleName(), force);
 }
 
 void enterCameraSleepGuard(const char* source, int reason) {
@@ -456,7 +481,6 @@ void enterCameraSleepGuard(const char* source, int reason) {
     }
     cameraPowerState = RicohCameraPowerState::OffOrShuttingDown;
     cameraOperationMode = RicohCameraOperationMode::Unknown;
-    scheduleCameraPowerProbeBackoff(guardSource);
     closeLiveView(guardSource);
     wifiPreview.disconnectWifi();
     bleCamera.disconnect();
@@ -471,13 +495,14 @@ void enterCameraSleepGuard(const char* source, int reason) {
   cameraOperationMode = RicohCameraOperationMode::Unknown;
   cameraAutoWakeBlocked = true;
   cameraAutoWakeDisconnectReason = reason;
-  scheduleCameraPowerProbeBackoff(guardSource);
+  cameraAutoWakeCooldownUntil = millis() + CAMERA_POWER_OFF_COOLDOWN_MS;
+  cameraPowerProbeBackoffUntil = 0;
 
   closeLiveView(guardSource);
   wifiPreview.disconnectWifi();
   bleCamera.disconnect();
   setCameraFlowState(CameraFlowState::CameraPowerOff, guardSource);
-  Serial.printf("BLE guard: remote disconnect reason=%d; waiting for camera power on, auto scan continues\n",
+  Serial.printf("BLE guard: remote disconnect reason=%d; auto wake paused, Button A required\n",
                 reason);
   showCameraSleepGuardStatus(true);
   lastFrameAt = millis();
@@ -555,6 +580,7 @@ void clearCameraSleepGuard(const char* source) {
   cameraPowerState = RicohCameraPowerState::Unknown;
   cameraOperationMode = RicohCameraOperationMode::Unknown;
   cameraAutoWakeBlocked = false;
+  cameraAutoWakeCooldownUntil = 0;
   cameraPowerProbeBackoffUntil = 0;
   cameraAutoWakeDisconnectReason = 0;
   bleCamera.clearDisconnectReason();
@@ -562,10 +588,12 @@ void clearCameraSleepGuard(const char* source) {
 
 bool cameraSleepGuardBlocksFlow(const char* action) {
   (void)action;
-  if (cameraAutoWakeBlocked) {
-    showCameraSleepGuardStatus(false);
+  if (!cameraAutoWakeBlocked) {
+    return false;
   }
-  return false;
+
+  showCameraSleepGuardStatus(false);
+  return true;
 }
 
 bool hasUsableCachedWifiCredentials() {
@@ -710,6 +738,17 @@ bool ensureCameraPowerReadyForWifi(const char* source) {
     return false;
   }
 
+  // A GR III only stays in BLE Startup for a short window after an explicit
+  // Button A wake request. Send the WLAN request first; read-only power checks
+  // and shutter discovery can otherwise consume the entire wake window.
+  if (cameraManualWakeOverride &&
+      activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3) {
+    cameraPowerState = RicohCameraPowerState::Unknown;
+    cameraOperationMode = RicohCameraOperationMode::Unknown;
+    Serial.println("BLE: GR III manual wake fast path; opening WiFi before power reads");
+    return true;
+  }
+
   setCameraFlowState(CameraFlowState::CheckingCameraPower, source != nullptr ? source : "check camera power");
   showStatusIfChanged("BLE_READY", "Checking power", cameraProfile.cameraName, "", true);
   RicohCameraPowerState nextState = RicohCameraPowerState::Unknown;
@@ -752,15 +791,17 @@ bool ensureCameraPowerReadyForWifi(const char* source) {
       yield();
     }
 
-    if (cameraPowerPolicy.blocksStandbyOperationMode(operationModeReadOk, toPolicyOperationStatus(cameraOperationMode), false)) {
+    if (cameraPowerPolicy.blocksStandbyOperationMode(operationModeReadOk,
+                                                     toPolicyOperationStatus(cameraOperationMode),
+                                                     cameraManualWakeOverride)) {
       Serial.printf("WiFi blocked: camera operation mode=%s while power=%s source=%s\n",
                     cameraOperationModeName(cameraOperationMode),
                     cameraPowerStateName(cameraPowerState),
                     source != nullptr ? source : "");
       showStatusIfChanged("Camera standby",
                           cameraOperationModeName(cameraOperationMode),
-                          "Waiting power on",
-                          "Auto scan active",
+                          "Auto WiFi blocked",
+                          "Button A: wake",
                           true);
       enterCameraSleepGuard("BLE operation mode standby", RICOH_BLE_DISCONNECT_REMOTE_POWER_OFF);
       return false;
@@ -771,7 +812,14 @@ bool ensureCameraPowerReadyForWifi(const char* source) {
     return false;
   }
 
-  if (cameraPowerPolicy.mayActivateWifi(toPolicyPowerStatus(cameraPowerState))) {
+  if (cameraPowerPolicy.mayActivateWifi(readOk,
+                                        toPolicyPowerStatus(cameraPowerState),
+                                        cameraManualWakeOverride)) {
+    if (cameraManualWakeOverride && operationModeReadOk &&
+        isCameraStandbyOperationMode(cameraOperationMode)) {
+      Serial.printf("BLE: operation mode %s; manual wake override allows WiFi\n",
+                    cameraOperationModeName(cameraOperationMode));
+    }
     if (cameraAutoWakeBlocked) {
       clearCameraSleepGuard("camera power on");
     }
@@ -797,8 +845,8 @@ bool ensureCameraPowerReadyForWifi(const char* source) {
                 source != nullptr ? source : "");
   showStatusIfChanged("Camera standby",
                       readOk ? "Power OFF" : "Power unknown",
-                      "Waiting power on",
-                      "Auto scan active",
+                      "Auto WiFi blocked",
+                      "Button A: wake",
                       true);
   enterCameraSleepGuard(reason, RICOH_BLE_DISCONNECT_REMOTE_POWER_OFF);
   return false;
@@ -830,6 +878,34 @@ bool activateCameraWifiOverBle() {
     showStatusIfChanged("BLE WiFi failed", bleCamera.lastError(), "", "", true);
     setCameraFlowState(CameraFlowState::BleReady, "BLE WiFi open failed");
     return false;
+  }
+
+  if (cameraManualWakeOverride &&
+      activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3 &&
+      activeRicohProtocolProfile().capabilities.powerStateNotify) {
+    const rvf::Result powerNotifyResult = bleCamera.enablePowerStateNotify();
+    if (powerNotifyResult.failed()) {
+      Serial.printf("BLE: post-wake power notify subscribe failed: %s\n",
+                    bleCamera.lastError().c_str());
+    }
+  }
+
+  if (cameraManualWakeOverride &&
+      activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3) {
+    const rvf::Result captureModeResult = bleCamera.enterCaptureMode();
+    if (captureModeResult.failed()) {
+      Serial.printf("BLE: GR III post-wake Capture request failed: %s\n",
+                    bleCamera.lastError().c_str());
+    } else {
+      RicohCameraOperationMode confirmedMode = RicohCameraOperationMode::Unknown;
+      const rvf::Result confirmResult = bleCamera.readOperationMode(confirmedMode);
+      cameraOperationMode = confirmResult.ok()
+                              ? confirmedMode
+                              : RicohCameraOperationMode::Unknown;
+      Serial.printf("BLE: GR III post-wake Capture confirmation=%s read_ok=%u\n",
+                    cameraOperationModeName(cameraOperationMode),
+                    confirmResult.ok() ? 1U : 0U);
+    }
   }
 
   showStatusIfChanged("BLE WiFi sent", "Waiting WiFi params", cameraProfile.cameraName, "", true);
@@ -897,7 +973,10 @@ void deferStoredIdentityPowerProbeAfterConnectFailure(const String& errorText) {
   if (cameraAutoWakeDisconnectReason == 0) {
     cameraAutoWakeDisconnectReason = RICOH_BLE_DISCONNECT_REMOTE_POWER_OFF;
   }
-  scheduleCameraPowerProbeBackoff(errorText.c_str());
+  cameraAutoWakeCooldownUntil = millis() + CAMERA_POWER_OFF_COOLDOWN_MS;
+  cameraPowerProbeBackoffUntil = 0;
+  Serial.printf("BLE guard: connect failed while camera is likely in standby; Button A required (%s)\n",
+                errorText.c_str());
 }
 
 void saveConnectedBleIdentity(const String& connectedName, const RicohBleDeviceInfo& info) {
@@ -1091,6 +1170,8 @@ bool runBleDiscoveryAtBoot() {
       options.exchangeMtu = false;
       options.requireAuthentication = activeRicohProtocolProfile().requireAuthentication;
       options.requireBond = activeRicohProtocolProfile().requireBond;
+      options.prepareShutter = !(cameraManualWakeOverride &&
+                                 activeRicohProtocolProfile().generation == RicohCameraGeneration::Gr3);
 
       Serial.printf("BLE: connect policy profile=%s bonded=%d fast_security=%d security_wait=%lums auth=%d bond=%d\n",
                     activeRicohProtocolProfile().id,
@@ -1238,6 +1319,17 @@ void onHttpProbeSucceededForController() {
   lastPropsAt = millis();
   Serial.printf("HTTP: camera ready model='%s' battery='%s'\n", cameraProps.model.c_str(), cameraProps.battery.c_str());
   showStatusIfChanged("HTTP Probe OK", cameraProps.model, cameraProps.battery, "LiveView next", true);
+
+  // Manual GR III wake deliberately postpones GATT shutter discovery so the
+  // Wi-Fi activation write wins the short BLE Startup race. Once HTTP responds,
+  // the camera is stable and the cache can be prepared without delaying A.
+  if (bleCamera.shutterReady()) {
+    const rvf::Result shutterPrepareResult = bleCamera.prepareShutter();
+    if (shutterPrepareResult.failed()) {
+      Serial.printf("BLE: post-HTTP shutter prepare deferred: %s\n",
+                    bleCamera.lastError().c_str());
+    }
+  }
 }
 
 void showStartingLiveViewForController() {
@@ -1316,7 +1408,7 @@ void showShutterBleNotReadyForController() {
   showStatusIfChanged("Button A shutter", "BLE not ready", "Back to BLE scan", "", true);
 }
 
-bool shootAutofocusForController() {
+bool shootForController() {
   const uint32_t dispatchAt = millis();
   const uint32_t buttonToDispatchMs =
       lastShutterButtonDetectedAt == 0 ? 0 : dispatchAt - lastShutterButtonDetectedAt;
@@ -1325,7 +1417,9 @@ bool shootAutofocusForController() {
   // while GR III was still discovering its shutter characteristic.
   const uint32_t uiElapsedMs = 0;
   const uint32_t bleStartedAt = millis();
-  const rvf::Result shootResult = bleCamera.shoot(true);
+  // Button B owns autofocus. Button A releases the shutter at the current
+  // focus position and must not start another AF cycle.
+  const rvf::Result shootResult = bleCamera.shoot(false);
   const uint32_t bleElapsedMs = millis() - bleStartedAt;
   const uint32_t totalMs =
       lastShutterButtonDetectedAt == 0 ? 0 : millis() - lastShutterButtonDetectedAt;
@@ -1351,6 +1445,70 @@ void onShutterFailedForController() {
 
 bool previewKeptAfterShutterFailureForController() {
   return appController.isPreviewActive() && grWifi.isConnected() && wifiPreview.isPreviewRunning();
+}
+
+bool focusReadyForController() {
+  return appController.isPreviewActive() &&
+         grWifi.isConnected() &&
+         wifiPreview.isPreviewRunning();
+}
+
+void showFocusUnavailableForController() {
+  showStatusIfChanged("Button B focus", "LiveView not ready", "Start preview first", "", true);
+}
+
+bool focusForController() {
+  // The focus request can briefly pause the MJPEG stream. Refresh both
+  // watchdog timestamps around the blocking HTTP call so normal AF time is not
+  // mistaken for a dead LiveView connection.
+  lastFrameAt = millis();
+  lastLiveViewActivityAt = lastFrameAt;
+  const uint32_t startedAt = millis();
+  const rvf::Result focusResult = wifiPreview.focus(FOCUS_TIMEOUT_MS);
+  lastFocusActionError = focusResult.failed() ? focusResult.message : String();
+  rvf::Result previewResumeResult = rvf::Result::failure(rvf::ErrorCode::PreviewTimeout,
+                                                         "LiveView reopen not attempted");
+  for (uint8_t attempt = 0; attempt < FOCUS_PREVIEW_REOPEN_ATTEMPTS; ++attempt) {
+    previewResumeResult = wifiPreview.startPreview(FOCUS_PREVIEW_REOPEN_TIMEOUT_MS);
+    if (previewResumeResult.ok()) {
+      break;
+    }
+    Serial.printf("FOCUS_PREVIEW_REOPEN,attempt=%u,status=failed,error=%s\n",
+                  static_cast<unsigned>(attempt + 1),
+                  wifiPreview.lastError().c_str());
+    if (attempt + 1 < FOCUS_PREVIEW_REOPEN_ATTEMPTS) {
+      delay(FOCUS_PREVIEW_REOPEN_RETRY_MS);
+      yield();
+    }
+  }
+  const uint32_t finishedAt = millis();
+  if (previewResumeResult.failed()) {
+    lastFocusActionError = previewResumeResult.message;
+  }
+  lastFrameAt = finishedAt;
+  lastLiveViewActivityAt = finishedAt;
+  Serial.printf("FOCUS_TIMING,profile=%s,total_ms=%lu,focus_status=%s,preview_reopen=%s\n",
+                activeRicohProtocolProfile().id,
+                static_cast<unsigned long>(finishedAt - startedAt),
+                focusResult.ok() ? "ok" : "failed",
+                previewResumeResult.ok() ? "ok" : "failed");
+  return focusResult.ok() && previewResumeResult.ok();
+}
+
+void onFocusOkForController() {
+  Serial.println("Button B: focus-only request accepted; shutter not triggered");
+}
+
+void onFocusFailedForController() {
+  const String error = lastFocusActionError.length()
+                         ? lastFocusActionError
+                         : String("Focus or LiveView resume failed");
+  Serial.printf("Button B: focus failed: %s\n", error.c_str());
+  showStatusIfChanged("Button B focus",
+                      "AF request failed",
+                      error,
+                      "Preview recovery",
+                      true);
 }
 
 void showCameraSleepGuardStatusForController() {
@@ -1519,10 +1677,15 @@ rvf::AppFlowActions makeAppFlowActions() {
   actions.requestManualCameraWake = requestManualCameraWakeForController;
   actions.shutterReady = shutterReadyForController;
   actions.showShutterBleNotReady = showShutterBleNotReadyForController;
-  actions.shootAutofocus = shootAutofocusForController;
+  actions.shoot = shootForController;
   actions.onShutterOk = onShutterOkForController;
   actions.onShutterFailed = onShutterFailedForController;
   actions.previewKeptAfterShutterFailure = previewKeptAfterShutterFailureForController;
+  actions.focusReady = focusReadyForController;
+  actions.showFocusUnavailable = showFocusUnavailableForController;
+  actions.focus = focusForController;
+  actions.onFocusOk = onFocusOkForController;
+  actions.onFocusFailed = onFocusFailedForController;
   actions.showCameraSleepGuardStatus = showCameraSleepGuardStatusForController;
   actions.previewStreamRunning = previewStreamRunningForController;
   actions.readAndProcessLiveViewFrame = readAndProcessLiveViewFrameForController;
@@ -1646,22 +1809,27 @@ void resetBlePairingFromKey2() {
 }
 
 void requestManualCameraWake(const char* source) {
-  const char* wakeSource = source != nullptr ? source : "manual retry";
+  const char* wakeSource = source != nullptr ? source : "manual wake";
+  const bool clearedCooldown = cameraSleepGuardCooldownActive();
   clearCameraSleepGuard(wakeSource);
+  cameraManualWakeOverride = true;
   liveviewEnabled = true;
   closeLiveView(wakeSource);
   wifiPreview.disconnectWifi();
   bleCamera.disconnect();
   setCameraFlowState(CameraFlowState::BleScan, wakeSource);
-  showStatusIfChanged("Manual retry", "Resetting BLE...", preferredBleName(), "", true);
+  showStatusIfChanged("Manual wake", "Resetting BLE...", preferredBleName(), "", true);
 
-  Serial.printf("BLE guard: manual retry BLE stack rebuild (%s)\n", wakeSource);
+  Serial.printf("BLE guard: manual wake BLE stack rebuild (%s) cooldown_cleared=%u\n",
+                wakeSource,
+                clearedCooldown ? 1U : 0U);
   bleCamera.resetStack(true);
   delay(BLE_MANUAL_WAKE_REINIT_SETTLE_MS);
   yield();
 
-  showStatusIfChanged("Manual retry", "Checking camera...", preferredBleName(), "", true);
+  showStatusIfChanged("Manual wake", "Reconnecting...", preferredBleName(), "", true);
   const bool online = appController.runCameraFlowOnce(makeAppFlowActions(), millis());
+  cameraManualWakeOverride = false;
   lastFrameAt = millis();
   lastCameraRecoveryAt = online ? millis() : 0;
 }
@@ -1736,6 +1904,14 @@ void handleButtons() {
                           true);
       return;
     }
+    appController.handleUserCommand(makeAppFlowActions(), command);
+    return;
+  }
+
+  if (command == rvf::UserCommand::Focus) {
+    Serial.printf("BUTTON_B_DETECTED,profile=%s,uptime_ms=%lu\n",
+                  activeRicohProtocolProfile().id,
+                  static_cast<unsigned long>(events.sampledAtMs));
     appController.handleUserCommand(makeAppFlowActions(), command);
   }
 }

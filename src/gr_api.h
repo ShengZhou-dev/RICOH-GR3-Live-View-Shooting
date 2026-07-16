@@ -13,7 +13,8 @@ class GrApi {
 public:
   void setEndpoint(const char* host, uint16_t port = 80);
   bool fetchProps(CameraProps& props, uint32_t timeoutMs);
-  bool openLiveView();
+  bool focus(uint32_t timeoutMs);
+  bool openLiveView(uint32_t timeoutMs = 5000);
   void closeLiveView();
   bool isLiveViewOpen();
   int readLiveView(uint8_t* dst, size_t len);

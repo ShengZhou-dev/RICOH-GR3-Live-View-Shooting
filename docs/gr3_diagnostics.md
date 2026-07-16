@@ -172,8 +172,10 @@ over USB serial.
 Safety boundary:
 
 - WLAN activation and credential reads use only the E3-verified GR III UUIDs;
-- power-state, operation-mode and power-notification semantics are disabled;
-- Button A sends the E3-verified GR III Operation Request without the GR IV
+- power-state, operation-mode, power-notification and manual-wake semantics use
+  the E3-verified GR III UUID profile;
+- short Button B sends focus-only HTTP and silently reopens LiveView; short
+  Button A sends the E3-verified `NO_AF` Operation Request without the GR IV
   Shooting Flavor pre-write;
 - full BLE addresses and Wi-Fi identifiers are redacted in this environment's
   serial logs.

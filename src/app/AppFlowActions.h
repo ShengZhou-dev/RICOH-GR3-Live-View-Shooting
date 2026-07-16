@@ -53,10 +53,16 @@ struct AppFlowActions {
     void (*requestManualCameraWake)(const char* source) = nullptr;
     bool (*shutterReady)() = nullptr;
     void (*showShutterBleNotReady)() = nullptr;
-    bool (*shootAutofocus)() = nullptr;
+    bool (*shoot)() = nullptr;
     void (*onShutterOk)() = nullptr;
     void (*onShutterFailed)() = nullptr;
     bool (*previewKeptAfterShutterFailure)() = nullptr;
+
+    bool (*focusReady)() = nullptr;
+    void (*showFocusUnavailable)() = nullptr;
+    bool (*focus)() = nullptr;
+    void (*onFocusOk)() = nullptr;
+    void (*onFocusFailed)() = nullptr;
 
     void (*delayAndYield)(uint32_t delayMs) = nullptr;
     uint32_t (*lastFrameAt)() = nullptr;

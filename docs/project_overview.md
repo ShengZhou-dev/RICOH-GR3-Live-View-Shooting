@@ -2,11 +2,11 @@
 
 ## 目标
 
-本项目是 RICOH GR Live View Shooting 固件。目标设备为 ESP32-S3 / M5Stack StickS3，使用 PlatformIO Arduino framework。固件通过 BLE 发现和控制 RICOH GR 相机，通过相机 Wi-Fi AP 使用 HTTP API 打开 LiveView，将 MJPEG 解码显示到 StickS3 屏幕，并提供 Button A BLE AF 快门。
+本项目是 RICOH GR Live View Shooting 固件。目标设备为 ESP32-S3 / M5Stack StickS3，使用 PlatformIO Arduino framework。固件通过 BLE 发现和控制 RICOH GR 相机，通过相机 Wi-Fi AP 使用 HTTP API 打开 LiveView，将 MJPEG 解码显示到 StickS3 屏幕，并提供 Button B 独立 AF 与 Button A 无 AF 快门。
 
 ## 已从代码确认的事实
 
-- `platformio.ini` 默认环境：`m5stack-sticks3`。
+- `platformio.ini` 默认环境：`universal-sticks3`。
 - Platform：`espressif32@6.12.0`。
 - Board：`esp32-s3-devkitc-1`。
 - Framework：Arduino。
@@ -27,8 +27,9 @@ README 声明：
 | 机型 | 状态 |
 | --- | --- |
 | RICOH GR IV HDF | 已验证可用 |
-| RICOH GR IV 系列 | 理论可用，仍需实机确认 |
-| RICOH GR III / GR IIIx | 当前不可用 |
+| RICOH GR IV / GR IV HDF | 已验证可用 |
+| RICOH GR III Ver.2.00 | 单机实测可用 |
+| RICOH GR IIIx | 尚未验证 |
 | RICOH GR II | 当前不可用 |
 
 ## 功能模块

@@ -32,7 +32,7 @@
 - `0x03` = `OTHER`
 - `0x04` = `POWER_OFF_TRANSFER`
 
-`BLE_STARTUP` 和 `POWER_OFF_TRANSFER` 被 `isCameraStandbyOperationMode()` 视为待机/关机相关状态。
+`BLE_STARTUP` 和 `POWER_OFF_TRANSFER` 被 `isCameraStandbyOperationMode()` 视为待机/关机相关状态。GR III Ver.2.00 在正常关机转换中实测还会报告 `OTHER`，因此 GR III profile 也把它视为保护态。
 
 ## Wi-Fi ON 前置条件
 
@@ -61,16 +61,13 @@
 - 15 秒冷却期间禁止自动扫描/自动重连/Wi-Fi ON。
 - 冷却结束后仍不自动唤醒；需要 Button A 手动唤醒。
 
-Button A 手动唤醒：
-
-- 冷却未结束：只提示，不唤醒。
-- 冷却结束：清除 guard，设置 `cameraManualWakeOverride=true`，断开链路，重建 BLE stack，等待 `BLE_MANUAL_WAKE_REINIT_SETTLE_MS=3000`，再运行相机连接流程。
+Button A 手动唤醒会立即清除 guard（包括尚未结束的显示冷却）、设置 `cameraManualWakeOverride=true`，断开链路，重建 BLE stack，等待 `BLE_MANUAL_WAKE_REINIT_SETTLE_MS=3000`，再运行相机连接流程。GR III 手动唤醒路径优先请求 WLAN，随后进入 Capture 并补做 power notify 与快门 characteristic 准备。
 
 ## 必须保持的安全规则
 
 - Power State `0x01` 不是充分条件；必须同时考虑 Operation Mode。
 - 自动恢复路径不得绕过 `cameraSleepGuardBlocksFlow()`。
-- BLE 断连 reason `0x213` / `0x215` 在 ready/liveview 阶段必须进入 guard。
+- GR IV 的关机断连 reason 仍参与 guard。GR III 的裸 `0x213` 不能单独作为关机证据，必须依赖 Power `0x00` 通知或待机 Operation Mode。
 - Power notify `0x00` 必须进入 guard。
 - 开 Wi-Fi 前不得跳过 Power Notify settle；否则相机刚关机时可能读到旧的 Power On 后立刻收到 `0x00`，导致误开 Wi-Fi。
 
@@ -78,7 +75,7 @@ Button A 手动唤醒：
 
 - `0x213` / `0x215` 在所有固件版本和所有 GR IV 机型上的精确定义需要更多实机日志确认。
 - Power State handle / Operation Mode UUID 在 GR IV 非 HDF 上的兼容性未确认。
-- `OTHER` mode 是否允许 Wi-Fi ON 未由代码特殊处理，语义仍未确认。
+- `OTHER` 在 GR III Ver.2.00 关机路径之外是否还有其他语义，仍需更多状态关联实验。
 
 ## 后续 Codex 修改代码时必须注意
 

@@ -34,6 +34,7 @@ public:
     void monitorLiveView(const AppFlowActions& actions, uint32_t nowMs);
     void handleUserCommand(const AppFlowActions& actions, UserCommand command);
     void triggerShutterFromButtonA(const AppFlowActions& actions);
+    void triggerFocusFromButtonB(const AppFlowActions& actions);
     void dispatch(const AppMessage& message);
     bool transitionTo(AppState nextState, const char* reason, uint32_t nowMs);
     AppState state() const;

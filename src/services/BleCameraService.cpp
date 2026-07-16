@@ -144,6 +144,17 @@ bool BleCameraService::shutterReady() const {
     return _client != nullptr && _client->shutterReady();
 }
 
+Result BleCameraService::prepareShutter() {
+    Result ready = requireClient("prepareShutter");
+    if (ready.failed()) {
+        return ready;
+    }
+    if (!_client->prepareShutter()) {
+        return Result::failure(ErrorCode::ShutterFailed, _client->lastError());
+    }
+    return Result::success();
+}
+
 Result BleCameraService::shoot(bool autofocus) {
     Result ready = requireClient("shoot");
     if (ready.failed()) {
@@ -201,6 +212,18 @@ Result BleCameraService::readOperationMode(RicohCameraOperationMode& mode) {
     if (!_client->readOperationMode(mode)) {
         mode = RicohCameraOperationMode::Unknown;
         publish(AppEventType::ErrorRaised, static_cast<int>(ErrorCode::Unknown), "readOperationMode");
+        return Result::failure(ErrorCode::Unknown, _client->lastError());
+    }
+    return Result::success();
+}
+
+Result BleCameraService::enterCaptureMode() {
+    Result ready = requireClient("enterCaptureMode");
+    if (ready.failed()) {
+        return ready;
+    }
+    if (!_client->enterCaptureMode()) {
+        publish(AppEventType::ErrorRaised, static_cast<int>(ErrorCode::Unknown), "enterCaptureMode");
         return Result::failure(ErrorCode::Unknown, _client->lastError());
     }
     return Result::success();

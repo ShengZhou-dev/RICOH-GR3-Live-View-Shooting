@@ -21,6 +21,9 @@
   The firmware uses <strong>BLE as the entry point for camera discovery, pairing, wake control, and shutter control</strong>. It dynamically obtains Wi-Fi credentials over BLE and requests MJPEG live-view streams via HTTP API to render preview frames smoothly on the StickS3.
 </p>
 
+> [!WARNING]
+> **GR III Ver.2.00 adaptation status (2026-07-16):** One GR III body has passed end-to-end tests for secure pairing, bonded reconnect, UUID-based WLAN control, LiveView, power/operation monitoring, standby guard, manual wake, Button B focus-only operation, and Button A no-AF capture. GR IIIx, other bodies, and longer soak tests remain unverified.
+
 > [!NOTE]
 > Looking for details on the communication protocol or state machine? Read [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) for the architecture overview, and [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) for detailed BLE characteristics and handles.
 
@@ -35,7 +38,7 @@
 * **Restructured Layered Architecture**: Transitioned from a single-file codebase to a clean Supervisor-Controller-Service pattern, significantly improving reliability and maintenance.
 * **Camera Standby & Wake Guard**: Queries the camera's `Power State` and `Operation Mode` before enabling Wi-Fi to prevent waking up a camera that is explicitly powered down or in standby.
 * **WLAN Parameter Caching**: Caches SSID, BSSID, channel, and encryption details in ESP32 NVS. Subsequent boots achieve ultra-fast connections in `<0.5s` by skipping BLE renegotiation.
-* **Physical Button AF Shutter**: Fully implements the official RICOH BLE Shooting Service protocol, using Button A to trigger high-precision auto-focus (AF) and instant capture.
+* **Separate Focus and Shutter**: Short-press Button B to autofocus without shooting; short-press Button A to capture immediately at the current focus position.
 * **One-Click BLE Reset**: Long press Button B to clear stored BLE pairing and bonding data, allowing quick pairing with a new camera.
 * **Host-side Native Test Suite**: Allows compiling and running data parser and state transition tests directly on your host machine without hardware.
 
@@ -59,6 +62,8 @@ platformio run --target upload --upload-port COM6
 2. Power on the StickS3. The screen will display scanning status. It automatically looks for BLE advertisements starting with `GR_`.
 3. Once found, the StickS3 initiates secure pairing (Bonding) and persists the bonded identity in NVS.
 
+The default `universal-sticks3` build displays a GR III / GR IV selector at startup. Tap Button A to switch, hold Button A to confirm, or leave it idle for two minutes to power off.
+
 ### 3. Automatic LiveView Startup
 1. After pairing completes, the StickS3 requests Wi-Fi ON and reads the dynamically generated passphrase and BSSID over BLE.
 2. The StickS3 joins the camera's Wi-Fi Access Point.
@@ -72,8 +77,10 @@ You can control the viewfinder's behavior using the buttons (Button A, Button B,
 
 | Physical Button | App State / Context | Triggered Action |
 | :--- | :--- | :--- |
-| **Button A** | During LiveView (`LIVEVIEW_RUNNING`) | Triggers BLE Auto-Focus (AF) and shoots (writes `ShootingFlavor=IMMEDIATE`) |
+| **Button A** | Startup camera selector | Tap to switch GR III / GR IV; hold to confirm; two minutes idle powers off. |
+| **Button A** | During LiveView (`LIVEVIEW_RUNNING`) | Sends the BLE `NO_AF` operation and captures at the current focus position. |
 | **Button A** | Standby Cooldown (`CAMERA_SLEEP_GUARD`) | Manually overrides the guard, resets the BLE stack, and attempts to wake/reconnect |
+| **Button B** | During LiveView (Short Press) | Sends focus-only `POST /v1/lens/focus`; GR III LiveView is silently reopened without a BLE reconnect. |
 | **Button B** | Any State (Long Press for 3s) | Triggers BLE pairing reset: clears stored BLE pairing/bonding information, terminates active Wi-Fi/BLE connections, and restarts scanning for new camera pairing |
 | **Power Button (BtnPWR)** | Any State (Double Press) | Powers the StickS3 off/on |
 
@@ -105,7 +112,7 @@ graph TD
     G --> H
     H --> I[Read Power State & Operation Mode]
     I --> J{Operation Mode?}
-    J -->|CAPTURE / PLAYBACK| K[Write 0x0135 to request Wi-Fi ON]
+    J -->|CAPTURE / PLAYBACK| K[Request Wi-Fi using the active protocol profile]
     J -->|BLE_STARTUP / POWER_OFF_TRANSFER| L[Enter CAMERA_SLEEP_GUARD]
     K --> M{Wi-Fi Params Cached?}
     M -->|Yes| N[Fast Connect using BSSID + Channel <Short Timeout>]
@@ -156,8 +163,9 @@ Customize these constants in [src/config.h](file:///C:/Users/Administrator/Docum
 | Camera Series | Status | Compatibility Notes |
 | :--- | :---: | :--- |
 | **RICOH GR IV HDF** | **Verified Working** | Core development target. Supports BLE shutter and LiveView out of the box. |
-| **RICOH GR IV** | **Verified Working** | Tested with BLE pairing and reconnect, Wi-Fi activation, LiveView, and BLE AF shutter. |
-| **RICOH GR III / GR IIIx** | **Not Supported** | Uses different BLE handshakes and wake sequences. Outside the scope of this project. |
+| **RICOH GR IV** | **Verified Working** | Pairing, reconnect, Wi-Fi, LiveView, and BLE shutter are verified; the new split B-focus/A-no-AF controls still need a GR IV regression test. |
+| **RICOH GR III Ver.2.00** | **Verified on One Body** | Pairing, reconnect, UUID WLAN, LiveView, standby guard, manual wake, focus-only B and no-AF A capture passed. |
+| **RICOH GR IIIx** | **Not Yet Verified** | Do not infer compatibility from the GR III result; it needs its own hardware test. |
 | **RICOH GR II** | **Not Supported** | Lacks the BLE-first broadcast wake-up and on-demand Wi-Fi AP control interfaces. |
 
 ---

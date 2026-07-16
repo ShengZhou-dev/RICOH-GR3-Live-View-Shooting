@@ -527,6 +527,9 @@ void AppController::handleUserCommand(const AppFlowActions& actions, UserCommand
         case UserCommand::Shoot:
             triggerShutterFromButtonA(actions);
             break;
+        case UserCommand::Focus:
+            triggerFocusFromButtonB(actions);
+            break;
         case UserCommand::ManualWake:
             if (actions.requestManualCameraWake != nullptr) {
                 actions.requestManualCameraWake("manual wake");
@@ -553,7 +556,7 @@ void AppController::triggerShutterFromButtonA(const AppFlowActions& actions) {
         return;
     }
 
-    if (actions.shootAutofocus != nullptr && actions.shootAutofocus()) {
+    if (actions.shoot != nullptr && actions.shoot()) {
         if (actions.onShutterOk != nullptr) {
             actions.onShutterOk();
         }
@@ -570,6 +573,33 @@ void AppController::triggerShutterFromButtonA(const AppFlowActions& actions) {
     }
 
     recoverCameraConnection(actions, "Button A BLE shutter failed");
+}
+
+void AppController::triggerFocusFromButtonB(const AppFlowActions& actions) {
+    if (actions.cameraSleepGuardActive != nullptr && actions.cameraSleepGuardActive()) {
+        if (actions.showCameraSleepGuardStatus != nullptr) {
+            actions.showCameraSleepGuardStatus();
+        }
+        return;
+    }
+
+    if (actions.focusReady == nullptr || !actions.focusReady()) {
+        if (actions.showFocusUnavailable != nullptr) {
+            actions.showFocusUnavailable();
+        }
+        return;
+    }
+
+    if (actions.focus != nullptr && actions.focus()) {
+        if (actions.onFocusOk != nullptr) {
+            actions.onFocusOk();
+        }
+        return;
+    }
+
+    if (actions.onFocusFailed != nullptr) {
+        actions.onFocusFailed();
+    }
 }
 
 void AppController::dispatch(const AppMessage& message) {

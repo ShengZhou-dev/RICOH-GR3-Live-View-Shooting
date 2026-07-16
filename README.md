@@ -22,7 +22,7 @@
 </p>
 
 > [!WARNING]
-> **GR III Ver.2.00 适配分支说明（2026-07-16）**：已在一台 GR III Ver.2.00 上完成实验级完整 UI 验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 解码、StickS3 屏幕实时取景以及 BLE AF 单次拍摄均成功。约 20 分钟观察中累计处理超过 4,500 帧，并能从 LiveView/BLE 中断自动恢复。电源/休眠状态完整语义、跨设备和更长时间稳定性仍待验证。默认 `universal-sticks3` 固件可在启动界面选择 GR III 或 GR IV，两种机型的配对与 Wi-Fi 缓存相互独立；步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
+> **GR III Ver.2.00 适配分支说明（2026-07-16）**：已在一台 GR III Ver.2.00 上完成完整 UI 实机验证：六位码认证配对、绑定重连、UUID WLAN 控制、Wi-Fi 缓存、`/v1/props`、MJPEG 实时取景、电源/操作模式监测、相机关机保护、Button A 手动唤醒、Button B 独立对焦及 Button A 无 AF 快门均成功。B 对焦会按 GR III 行为静默重开 HTTP LiveView，不触发 BLE 重连。跨机身、GR IIIx 与更长时间稳定性仍待验证。默认 `universal-sticks3` 固件可在启动界面选择 GR III 或 GR IV，两种机型的配对与 Wi-Fi 缓存相互独立；步骤见 [`docs/gr3_diagnostics.md`](docs/gr3_diagnostics.md)，证据见 [`docs/gr3_protocol_evidence.md`](docs/gr3_protocol_evidence.md)。
 
 > [!NOTE]
 > 正在寻找硬件通信协议和状态机细节？请阅读 [docs/project_overview.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/project_overview.md) 了解整体架构，以及 [docs/ricoh_ble_protocol.md](file:///C:/Users/Administrator/Documents/RICOH%20Viewfinder/docs/ricoh_ble_protocol.md) 了解 BLE 协议详情。
@@ -39,7 +39,7 @@
 * **智能休眠防误唤醒**：读取相机 `Power State` 和 `Operation Mode` 以确认真实运行状态，防止意外唤醒关机状态下的相机。
 * **WLAN 动态参数缓存**：首次连接后，将相机的 Wi-Fi SSID、BSSID、信道及加密参数持久化写入 NVS，在下次启动时最快以 `<0.5s` 的极速完成直连。
 * **双电量信息**：连接页与实时取景叠加层分别显示 StickS3 的 `STK xx%` 剩余电量，并保留相机电量信息。
-* **物理按键 AF 遥控快门**：支持理光官方 BLE Shooting Service 协议，通过 Button A 进行高精度自动对焦与瞬间抓拍。
+* **分离式对焦与快门**：实时取景中短按 Button B 独立自动对焦，短按 Button A 按当前焦点直接拍摄，不再二次对焦。
 * **一键重置蓝牙配对**：支持长按 Button B 一键清除旧的蓝牙配对及绑定数据，方便快速切换并配对新相机。
 * **完整 Native 测试套件**：无需依赖 StickS3 硬件，即可在 Host 端运行核心数据解析和状态转换的本地测试。
 
@@ -64,7 +64,7 @@ platformio run -e universal-sticks3 --target upload
 platformio device monitor --baud 115200
 ```
 
-开机选择页中，短按 Button A 可切换 GR III / GR IV，长按 Button A 确认。固件不会自动进入高亮机型；连续 2 分钟无按键动作会自动关机。上次选择会被记住并在下次开机时默认高亮。首次配对 GR III 时，相机会显示六位码；在 USB 串口输入六位数字并回车。配对成功后，后续启动会复用绑定和独立的 GR III Wi-Fi 缓存。实时预览中，GR III 与 GR IV 均可短按 Button A 触发一次 BLE AF 拍摄；两代相机使用各自已验证的写入流程。
+开机选择页中，短按 Button A 可切换 GR III / GR IV，长按 Button A 确认。固件不会自动进入高亮机型；连续 2 分钟无按键动作会自动关机。上次选择会被记住并在下次开机时默认高亮。首次配对 GR III 时，相机会显示六位码；在 USB 串口输入六位数字并回车。配对成功后，后续启动会复用绑定和独立的 GR III Wi-Fi 缓存。实时预览中短按 Button B 只对焦，短按 Button A 使用 BLE `NO_AF` 参数按当前焦点直接拍摄。
 
 ### 2. 首次扫描与安全配对
 1. 打开理光 GR 相机，并在菜单设置中启用 **蓝牙连接 (Bluetooth)**。
@@ -85,8 +85,9 @@ platformio device monitor --baud 115200
 | 实体按键 | 状态场景 | 触发行为描述 |
 | :--- | :--- | :--- |
 | **Button A** | 开机机型选择页 | 短按切换 GR III / GR IV；长按确认；连续 2 分钟无操作则自动关机。 |
-| **Button A** | 实时预览中 (`LIVEVIEW_RUNNING`) | 触发 BLE 自动对焦 (AF) 并进行抓拍；GR III 直接写入已验证的 `OperationRequest`，GR IV 保留 `ShootingFlavor=IMMEDIATE` + `OperationRequest` 流程。连接时会预热快门特征，使开机后的第一张与后续拍摄同样迅速。 |
+| **Button A** | 实时预览中 (`LIVEVIEW_RUNNING`) | 使用 BLE `OperationRequest` 的 `NO_AF` 参数按当前焦点直接拍摄；GR IV 仍保留其已验证的 `ShootingFlavor=IMMEDIATE` 预写流程。 |
 | **Button A** | 防误唤醒休眠状态 (`CAMERA_SLEEP_GUARD`) | 手动清除 Guard 冷却，强行重建 BLE 连接栈并唤醒/重连相机 |
+| **Button B** | 实时预览中（短按） | 通过 `POST /v1/lens/focus` 独立自动对焦，不拍照；GR III 关闭旧 LiveView 后，固件会静默重开取景流。 |
 | **Button B** | 任意状态下 (长按 3 秒) | 触发蓝牙配对重置：清除本地蓝牙配对信息与绑定关系，断开当前 Wi-Fi/BLE 连接，并重新进入 BLE 扫描配对模式 |
 | **电源键 (BtnPWR)** | 任意状态下 (双击) | StickS3 关机/开机 |
 
@@ -118,7 +119,7 @@ graph TD
     G --> H
     H --> I[读取 Power State 和 Operation Mode]
     I --> J{Operation Mode 状态?}
-    J -->|CAPTURE / PLAYBACK| K[写入 0x0135 开启相机 Wi-Fi]
+    J -->|CAPTURE / PLAYBACK| K[按当前协议 Profile 请求相机 Wi-Fi]
     J -->|BLE_STARTUP / POWER_OFF_TRANSFER| L[进入 CAMERA_SLEEP_GUARD]
     K --> M{有 Wi-Fi 参数缓存?}
     M -->|是| N[使用 BSSID + 信道极速连接 <短超时>]
@@ -158,6 +159,7 @@ graph TD
 | `WIFI_CACHED_CONNECT_TIMEOUT_MS` | `1200` | 缓存 Wi-Fi 参数连接时的超短超时时间 (用于极速直连) |
 | `WIFI_CONNECT_TIMEOUT_MS` | `15000` | Wi-Fi 连接建立的全局超时时间上限 |
 | `CAMERA_POWER_OFF_COOLDOWN_MS` | `15000` | 进入相机关机保护后的安全冷却期时间 |
+| `FOCUS_PREVIEW_REOPEN_TIMEOUT_MS` | `2500` | B 键对焦后静默重开 HTTP LiveView 的单次超时 |
 
 ---
 
@@ -169,8 +171,8 @@ graph TD
 | 相机系列 | 兼容状态 | 兼容性说明 |
 | :--- | :---: | :--- |
 | **RICOH GR IV HDF** | **已验证可用** | 固件核心开发和实机测试靶机，提供最完美的支持。 |
-| **RICOH GR IV** | **已验证可用** | 已完成 BLE 配对与重连、Wi-Fi 激活、LiveView 和 BLE AF 快门实机验证。 |
-| **RICOH GR III Ver.2.00** | **实验 UI 可用** | 单机已验证认证配对/重连、UUID WLAN、缓存连接、HTTP LiveView、屏幕渲染、自动恢复及 BLE AF 快门；电源/休眠保护仍待完整验证。 |
+| **RICOH GR IV** | **已验证可用** | 已完成 BLE 配对与重连、Wi-Fi 激活、LiveView 和 BLE 快门实机验证；新的 B 独立 AF / A 无 AF 组合尚待 GR IV 回归。 |
+| **RICOH GR III Ver.2.00** | **单机实测可用** | 已验证配对/重连、UUID WLAN、缓存连接、HTTP LiveView、屏幕渲染、电源/休眠保护、手动唤醒、B 独立 AF 与 A 无 AF 快门。 |
 | **RICOH GR IIIx** | **尚未验证** | 不从 GR III 结果推定兼容，需要独立实机证据。 |
 | **RICOH GR II** | **当前不可用** | 缺乏低功耗蓝牙 (BLE) 先行广播和按需激活 Wi-Fi AP 的交互链路。 |
 

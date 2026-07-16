@@ -176,9 +176,9 @@ void testGr3ProfileEnablesOnlyVerifiedOperations() {
   TEST_ASSERT_TRUE(profile.requireAuthentication);
   TEST_ASSERT_TRUE(profile.requireBond);
   TEST_ASSERT_TRUE(profile.capabilities.wlanByUuid);
-  TEST_ASSERT_FALSE(profile.capabilities.powerState);
-  TEST_ASSERT_FALSE(profile.capabilities.operationMode);
-  TEST_ASSERT_FALSE(profile.capabilities.powerStateNotify);
+  TEST_ASSERT_TRUE(profile.capabilities.powerState);
+  TEST_ASSERT_TRUE(profile.capabilities.operationMode);
+  TEST_ASSERT_TRUE(profile.capabilities.powerStateNotify);
   TEST_ASSERT_TRUE(profile.capabilities.shutter);
   TEST_ASSERT_FALSE(profile.capabilities.shutterUsesFlavor);
 }

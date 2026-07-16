@@ -57,10 +57,14 @@ COM 端口按实际设备替换。
 4. **手动唤醒**
    - Guard 冷却结束后按 Button A。
    - 期望：重建 BLE stack，手动唤醒流程启动。
-5. **Button A AF 快门**
-   - LiveView 正常运行时按 Button A。
-   - 期望：日志包含 `BLE: Ricoh shutter OperationRequest START param=1 autofocus=1`。
-   - 冷启动后的第一张与同连接第二张均记录 `BUTTON_A_DETECTED`、`BLE_SHUTTER_TIMING` 和 `SHUTTER_TIMING`；GR III 路径不应出现 `ShootingFlavor` 写入，也不应在拍摄前覆盖 LiveView 状态页。
+5. **Button B 独立对焦**
+   - LiveView 正常运行时短按 Button B。
+   - 期望：相机完成 AF 但不拍照；日志包含 `HTTP_FOCUS,status=200`、`focus_status=ok` 和 `preview_reopen=ok`。
+   - GR III 会关闭旧 LiveView，固件必须只静默重开 HTTP 流，不得出现 `Flow: PREVIEW_RUNNING -> BLE_READY` 或 BLE 连接状态页。
+6. **Button A 无 AF 快门**
+   - Button B 对焦后改变构图，再短按 Button A。
+   - 期望：日志包含 `OperationRequest START param=0 autofocus=0`，照片成功保存，且相机不再进行一次 AF。
+   - 记录 `BUTTON_A_DETECTED`、`BLE_SHUTTER_TIMING` 和 `SHUTTER_TIMING`；GR III 路径不应出现 `ShootingFlavor` 写入或拍摄前状态页。
 
 ## Preview 性能测试
 

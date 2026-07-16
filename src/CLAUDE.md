@@ -57,7 +57,7 @@ BleScan → BleReady → WifiConnecting → HttpProbe → LiveViewRunning
 
 - `setup()`：`Serial` → `ui.begin()` → boot 画面 → 等串口 → `buttons/decoder/grWifi.begin()` → `applyDefaultProfile()` → PSRAM 检查 → 分配 `frameBuffer`（PSRAM 优先，回退内部 RAM，失败则停机）→ `mjpeg.begin(frameBuffer, ..., onJpegFrame)` → `runCameraFlowOnce()`。
 - `loop()`（每轮 `delay(1)`）：
-  1. `handleButtons()` — 仅 `M5.BtnA`：保护态则 `requestManualCameraWake`，否则 `triggerShutterFromButtonA()`（`bleCamera.shoot(true)`）。
+  1. `handleButtons()` — Button A：保护态手动唤醒，否则 `bleCamera.shoot(false)` 无 AF 拍摄；Button B 短按 HTTP 独立对焦、长按 3 秒清配对。
   2. `serviceCameraFlowIfNeeded()` — 非运行态按 `BLE_SCAN_RETRY_INTERVAL_MS` 周期推进。
   3. `ensureWiFi()` — LiveView 中 Wi-Fi 掉线即恢复。
   4. `refreshPropsIfDue()` — 每 `PROPS_REFRESH_INTERVAL_MS=60s` 刷新 `/v1/props`。
@@ -86,8 +86,8 @@ BleScan → BleReady → WifiConnecting → HttpProbe → LiveViewRunning
 | `scanForCamera(preferredAddress, preferredName, scanSeconds)` | 扫描并打分挑最佳 RICOH 候选（`RicohBleDeviceInfo`） |
 | `connect(info, timeoutMs)` | 连接 + 安全配对/加密 |
 | `isConnected()` / `shutterReady()` | 连接态 / 可拍快门 |
-| `shoot(autofocus=true)` | 写 `0x0099`：`0x01`对焦→`0x02`拍摄→`0x00`释放 |
-| `openWifi()` | 写 `0x0135`=`0x01` 唤醒相机 Wi-Fi |
+| `shoot(autofocus)` | 写 profile 对应的 Shooting Service Operation Request；GR IV 预写 Shooting Flavor，GR III 不预写 |
+| `openWifi()` | GR IV 写已验证 handle；GR III 按 UUID 写 Network Type 请求相机 Wi-Fi |
 | `readPowerState(&state)` / `enablePowerStateNotify()` | 读/订阅电源状态 `0x00EB`/CCCD `0x00EC` |
 | `consumePowerOffNotification()` | 取走一次电源 `0x00` 通知 |
 | `waitForWifiCredentials(&cred, timeoutMs)` | 轮询读取 `0x0138` SSID / `0x013A` 密码 / `0x0140` BSSID |

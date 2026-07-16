@@ -16,6 +16,7 @@ enum class ErrorCode {
     HttpProbeFailed,
     PreviewTimeout,
     ShutterFailed,
+    FocusFailed,
 };
 
 inline const char* errorCodeName(ErrorCode code) {
@@ -31,6 +32,7 @@ inline const char* errorCodeName(ErrorCode code) {
         case ErrorCode::HttpProbeFailed: return "HttpProbeFailed";
         case ErrorCode::PreviewTimeout: return "PreviewTimeout";
         case ErrorCode::ShutterFailed: return "ShutterFailed";
+        case ErrorCode::FocusFailed: return "FocusFailed";
     }
     return "Unknown";
 }

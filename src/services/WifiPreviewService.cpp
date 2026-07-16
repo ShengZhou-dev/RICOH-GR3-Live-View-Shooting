@@ -92,14 +92,39 @@ Result WifiPreviewService::fetchProps(CameraProps& props, uint32_t timeoutMs) {
     return Result::success();
 }
 
-Result WifiPreviewService::startPreview() {
+Result WifiPreviewService::focus(uint32_t timeoutMs) {
+    Result ready = requireAttached("focus");
+    if (ready.failed()) {
+        return ready;
+    }
+    if (!isWifiConnected()) {
+        setError("Camera WiFi is not connected");
+        return Result::failure(ErrorCode::InvalidState, _lastError);
+    }
+
+    const uint32_t startedAt = millis();
+    if (!_api->focus(timeoutMs)) {
+        setError(_api->lastError());
+        LOGW("FOCUS", "request failed in %lums: %s",
+             static_cast<unsigned long>(millis() - startedAt),
+             _lastError.c_str());
+        return Result::failure(ErrorCode::FocusFailed, _lastError);
+    }
+
+    LOGI("FOCUS", "request accepted in %lums",
+         static_cast<unsigned long>(millis() - startedAt));
+    _lastError = "";
+    return Result::success();
+}
+
+Result WifiPreviewService::startPreview(uint32_t timeoutMs) {
     Result ready = requireAttached("startPreview");
     if (ready.failed()) {
         return ready;
     }
 
     const uint32_t startedAt = millis();
-    if (!_api->openLiveView()) {
+    if (!_api->openLiveView(timeoutMs)) {
         setError(_api->lastError());
         return Result::failure(ErrorCode::PreviewTimeout, _lastError);
     }

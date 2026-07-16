@@ -76,7 +76,7 @@ inline const RicohProtocolProfile& ricohGr3ProtocolProfile() {
       true,
       60000,
       7000,
-      RicohProtocolCapabilities(true, false, false, false, true, false),
+      RicohProtocolCapabilities(true, true, true, true, true, false),
   };
   return profile;
 }

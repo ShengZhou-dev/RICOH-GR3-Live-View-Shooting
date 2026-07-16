@@ -25,6 +25,11 @@ ButtonEvents Buttons::poll() {
   }
   const bool key2Down = key2Pressed();
   if (!key2Down) {
+    if (_key2PressedSince != 0 && !_key2HoldReported &&
+        (events.sampledAtMs - _key2PressedSince) >= KEY2_SHORT_PRESS_MIN_MS) {
+      events.buttonB = true;
+      events.any = true;
+    }
     _key2PressedSince = 0;
     _key2HoldReported = false;
   } else {

@@ -12,7 +12,7 @@
 - PSRAM：代码使用 `psramFound()` 检查，并优先用 `heap_caps_malloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)` 分配 256KB JPEG frame buffer。
 - PMIC/电源：`M5PM1`，代码通过 `M5PM1_DEFAULT_ADDR` 和 `M5PM1_I2C_FREQ_100K` 初始化。
 - 显示：M5Unified/LovyanGFX，横屏 240x135，`M5Canvas` 双缓冲。
-- 按键：`M5.BtnA`、`M5.BtnPWR`；另有 M5PM1 power button state 轮询。
+- 按键：`M5.BtnA`、`M5.BtnB`、`M5.BtnPWR`；Button B 另有 GPIO 12 低电平 fallback，电源键另有 M5PM1 state 轮询。
 
 ## 外设与库
 

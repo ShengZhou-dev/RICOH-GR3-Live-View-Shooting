@@ -3,9 +3,9 @@
 #include "config.h"
 
 namespace {
-constexpr uint32_t kDefaultConnectTimeoutMs = 5000;
 constexpr uint32_t kHeaderMaxBytes = 2048;
 constexpr uint32_t kPropsBodyMaxBytes = 16 * 1024;
+constexpr uint32_t kFocusBodyMaxBytes = 2048;
 
 String lowerCopy(String value) {
   value.toLowerCase();
@@ -90,6 +90,36 @@ bool extractJsonInt(const String& json, const char* key, int& out) {
   return true;
 }
 
+bool extractJsonBool(const String& json, const char* key, bool& out) {
+  int colon = findJsonKey(json, key);
+  if (colon < 0) {
+    return false;
+  }
+
+  String value = json.substring(colon + 1);
+  value.trim();
+  value.toLowerCase();
+  if (value.startsWith("true")) {
+    out = true;
+    return true;
+  }
+  if (value.startsWith("false")) {
+    out = false;
+    return true;
+  }
+  return false;
+}
+
+String compactLogBody(String body) {
+  body.replace('\r', ' ');
+  body.replace('\n', ' ');
+  body.trim();
+  if (body.length() > 240) {
+    body = body.substring(0, 240) + "...";
+  }
+  return body;
+}
+
 }  // namespace
 
 void GrApi::setEndpoint(const char* host, uint16_t port) {
@@ -160,11 +190,97 @@ bool GrApi::fetchProps(CameraProps& props, uint32_t timeoutMs) {
   return props.ok;
 }
 
+bool GrApi::focus(uint32_t timeoutMs) {
+  WiFiClient client;
+  const uint32_t startedAt = millis();
+  if (!connectClient(client, timeoutMs)) {
+    return false;
+  }
 
-bool GrApi::openLiveView() {
+  // Focus-only request. Omitting coordinates asks the camera to use its
+  // currently selected AF area and deliberately does not trigger the shutter.
+  const String host = _host.length() ? _host : String(GR_HOST);
+  client.print(String("POST /v1/lens/focus HTTP/1.1\r\nHost: ") + host +
+               "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+  String headers;
+  if (!readHttpHeaders(client, timeoutMs, headers)) {
+    client.stop();
+    return false;
+  }
+
+  const int status = parseHttpStatus(headers);
+  const int contentLength = parseContentLength(headers);
+  if (contentLength > static_cast<int>(kFocusBodyMaxBytes)) {
+    client.stop();
+    setError("/v1/lens/focus body too large");
+    return false;
+  }
+
+  String body;
+  if (contentLength > 0) {
+    body.reserve(contentLength + 1);
+  }
+
+  const uint32_t bodyStartedAt = millis();
+  uint32_t lastByteAt = bodyStartedAt;
+  while (client.connected() || client.available()) {
+    while (client.available()) {
+      body += static_cast<char>(client.read());
+      lastByteAt = millis();
+      if (body.length() > kFocusBodyMaxBytes) {
+        client.stop();
+        setError("/v1/lens/focus body too large");
+        return false;
+      }
+      if (contentLength >= 0 && body.length() >= contentLength) {
+        break;
+      }
+    }
+
+    if (contentLength >= 0 && body.length() >= contentLength) {
+      break;
+    }
+    if (millis() - bodyStartedAt >= timeoutMs) {
+      break;
+    }
+    // A response without Content-Length is complete once the peer closes. If
+    // bytes have already arrived, a short idle gap is enough for diagnostics.
+    if (contentLength < 0 && body.length() > 0 && millis() - lastByteAt >= 100) {
+      break;
+    }
+    yield();
+    delay(1);
+  }
+  client.stop();
+
+  const String logBody = compactLogBody(body);
+  Serial.printf("HTTP_FOCUS,status=%d,elapsed_ms=%lu,body=%s\n",
+                status,
+                static_cast<unsigned long>(millis() - startedAt),
+                logBody.length() ? logBody.c_str() : "<empty>");
+
+  if (status < 200 || status >= 300) {
+    setError(String("POST /v1/lens/focus HTTP ") + status +
+             (logBody.length() ? String(" ") + logBody : String()));
+    return false;
+  }
+
+  bool focused = true;
+  if (extractJsonBool(body, "focused", focused) && !focused) {
+    setError("Camera could not acquire focus");
+    return false;
+  }
+
+  _lastError = "";
+  return true;
+}
+
+
+bool GrApi::openLiveView(uint32_t timeoutMs) {
   closeLiveView();
 
-  if (!connectClient(_liveClient, kDefaultConnectTimeoutMs)) {
+  if (!connectClient(_liveClient, timeoutMs)) {
     return false;
   }
 
@@ -173,7 +289,7 @@ bool GrApi::openLiveView() {
                     "\r\nConnection: keep-alive\r\n\r\n");
 
   String headers;
-  if (!readHttpHeaders(_liveClient, kDefaultConnectTimeoutMs, headers)) {
+  if (!readHttpHeaders(_liveClient, timeoutMs, headers)) {
     _liveClient.stop();
     return false;
   }

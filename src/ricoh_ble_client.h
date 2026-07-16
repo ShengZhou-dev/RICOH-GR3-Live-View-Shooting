@@ -35,6 +35,7 @@ struct RicohBleConnectOptions {
   bool exchangeMtu = true;
   bool requireAuthentication = false;
   bool requireBond = false;
+  bool prepareShutter = true;
 };
 
 enum class RicohCameraPowerState {
@@ -115,6 +116,8 @@ public:
 #endif
 #ifdef RICOH_ENABLE_GR3_CONTROL_PROBE
   bool probeGr3ControlSurface(RicohGr3ControlProbeResult& result);
+  bool enableGr3ControlProbeNotifications();
+  bool consumeGr3ControlProbeNotifications(int& powerValue, int& operationModeValue);
 #endif
 #ifdef RICOH_ENABLE_GR3_SHUTTER_PROBE
   bool shootGr3Probe(bool autofocus = true);
@@ -125,10 +128,12 @@ public:
 #endif
   bool shutterReady() const;
   bool supportsShutter() const;
+  bool prepareShutter();
   bool shoot(bool autofocus = true);
   bool openWifi();
   bool readPowerState(RicohCameraPowerState& state);
   bool readOperationMode(RicohCameraOperationMode& mode);
+  bool enterCaptureMode();
   bool enablePowerStateNotify();
   bool consumePowerOffNotification();
   bool waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs);

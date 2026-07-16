@@ -3,13 +3,14 @@
 ## 已知行为/限制
 
 1. **GR IV 系列验证范围**：当前已在 RICOH GR IV 与 GR IV HDF 上完成 BLE、Wi-Fi、LiveView 和快门实机验证；其他 GR 代际仍需独立验证。
-2. **GR III / GR II 当前不可用**：README 明确声明不支持当前 GR IV BLE-first 流程。
+2. **GR III 验证范围有限**：GR III Ver.2.00 已在一台机身上通过完整流程；GR IIIx、其他机身和固件版本仍需独立验证。GR II 当前不可用。
 3. **缓存 Wi-Fi 首次尝试失败可能正常**：相机 AP 刚打开时可能未准备好，固件会回读 fresh BLE Wi-Fi 参数。
 4. **BLE 安全连接可能偶发失败**：历史日志出现过 NimBLE security/MTU/remote disconnect 问题，代码包含 stack reset 和重试策略。
 5. **相机关机/待机误唤醒风险**：已通过 Power State + Operation Mode + CAMERA_SLEEP_GUARD 缓解，但后续改动必须保持。
 6. **LiveView 卡顿风险**：Wi-Fi、JPEG 解码、屏幕刷新、buffer、delay、BLE/Wi-Fi 共存均可能影响流畅度。
-7. **Button A AF 是否实际触发受相机设置影响**：代码走 Shooting Service AF 参数，但相机对焦模式/远程控制设置可能影响实际表现。
+7. **独立 AF 受相机设置和场景影响**：Button B 使用相机 HTTP focus-only 接口；低反差场景或非 AF 对焦模式可能无法合焦。Button A 刻意使用 `NO_AF`，不会补做对焦。
 8. **PlatformIO monitor ClearCommError**：历史串口日志出现 Windows monitor `ClearCommError failed`，看起来是串口监视/重连问题，不等同于固件逻辑错误。TODO_UNVERIFIED：需更多环境日志确认。
+9. **GR IV 新按键组合待回归**：GR IV 的既有连接、LiveView 与 BLE 快门已验证，但 Button B HTTP 独立 AF + Button A `NO_AF` 的新组合尚未重新实测。
 
 ## 技术债/观察点
 

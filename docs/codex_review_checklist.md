@@ -20,7 +20,7 @@
 - [ ] 是否在主循环或 LiveView 路径增加长时间阻塞？
 - [ ] 是否在每帧路径新增 malloc/free 或大量日志？
 - [ ] 是否改变 Wi-Fi cache fallback 语义？
-- [ ] 是否影响 Button A 手动唤醒/AF 快门？
+- [ ] 是否影响 Button A 手动唤醒/无 AF 快门，或 Button B 独立对焦/长按清配对？
 - [ ] 是否修改未确认的 UUID/handle/GPIO？
 
 ## Preview 专项
