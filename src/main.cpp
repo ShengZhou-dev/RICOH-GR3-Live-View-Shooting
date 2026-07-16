@@ -69,6 +69,8 @@ RicohCameraPowerState cameraPowerState = RicohCameraPowerState::Unknown;
 RicohCameraOperationMode cameraOperationMode = RicohCameraOperationMode::Unknown;
 uint32_t lastPropsAt = 0;
 uint32_t decodedFrames = 0;
+uint32_t lastShutterButtonDetectedAt = 0;
+uint32_t lastShutterButtonPollGapMs = 0;
 uint32_t fpsWindowStart = 0;
 uint32_t fpsWindowFrames = 0;
 float currentFps = 0.0f;
@@ -1315,13 +1317,31 @@ void showShutterBleNotReadyForController() {
 }
 
 bool shootAutofocusForController() {
-  showStatusIfChanged("Button A shutter", "BLE shooting...", cameraProps.model, cameraProps.battery, true);
+  const uint32_t dispatchAt = millis();
+  const uint32_t buttonToDispatchMs =
+      lastShutterButtonDetectedAt == 0 ? 0 : dispatchAt - lastShutterButtonDetectedAt;
+  // Keep the current LiveView frame visible and dispatch BLE immediately.
+  // A full-screen status draw here made the first shot look like a reconnect
+  // while GR III was still discovering its shutter characteristic.
+  const uint32_t uiElapsedMs = 0;
+  const uint32_t bleStartedAt = millis();
   const rvf::Result shootResult = bleCamera.shoot(true);
+  const uint32_t bleElapsedMs = millis() - bleStartedAt;
+  const uint32_t totalMs =
+      lastShutterButtonDetectedAt == 0 ? 0 : millis() - lastShutterButtonDetectedAt;
+  Serial.printf("SHUTTER_TIMING,profile=%s,poll_gap_upper_ms=%lu,button_to_dispatch_ms=%lu,ui_ms=%lu,ble_call_ms=%lu,total_to_ble_done_ms=%lu,status=%s\n",
+                activeRicohProtocolProfile().id,
+                static_cast<unsigned long>(lastShutterButtonPollGapMs),
+                static_cast<unsigned long>(buttonToDispatchMs),
+                static_cast<unsigned long>(uiElapsedMs),
+                static_cast<unsigned long>(bleElapsedMs),
+                static_cast<unsigned long>(totalMs),
+                shootResult.ok() ? "ok" : "failed");
   return shootResult.ok();
 }
 
 void onShutterOkForController() {
-  showStatusIfChanged("Button A shutter", "BLE SHOT OK", cameraProps.model, cameraProps.battery, true);
+  Serial.println("Button A: BLE shutter accepted; LiveView kept");
 }
 
 void onShutterFailedForController() {
@@ -1700,6 +1720,12 @@ void handleButtons() {
   }
 
   if (command == rvf::UserCommand::Shoot) {
+    lastShutterButtonDetectedAt = events.sampledAtMs != 0 ? events.sampledAtMs : millis();
+    lastShutterButtonPollGapMs = events.pollGapMs;
+    Serial.printf("BUTTON_A_DETECTED,profile=%s,poll_gap_upper_ms=%lu,uptime_ms=%lu\n",
+                  activeRicohProtocolProfile().id,
+                  static_cast<unsigned long>(lastShutterButtonPollGapMs),
+                  static_cast<unsigned long>(lastShutterButtonDetectedAt));
     if (!activeRicohProtocolProfile().capabilities.shutter) {
       Serial.printf("Button A: shutter disabled for unverified profile=%s\n",
                     activeRicohProtocolProfile().id);

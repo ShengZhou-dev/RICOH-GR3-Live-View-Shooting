@@ -36,7 +36,7 @@ values are never recorded in this file.
 | GATT service inventory | E2 | 9 services, 62 characteristics, 91 descriptors | repeat after camera restart |
 | Wi-Fi AP control | E3 | UUID-discovered Network Type accepted `0 -> 1 -> 0` | repeat after camera restart |
 | SSID/passphrase access | E3 | authenticated reads succeeded; only lengths were logged | repeat after bonded reconnect; never commit values |
-| Power/operation state | E0 / pending | — | safe reads correlated with camera UI state |
+| Power/operation state | E2 / partial | Camera Power UUID and Operation Mode UUID are readable; on/capture samples returned `1`/`0` | correlate sleep/off/playback values and notifications |
 | HTTP props | E3 | `/v1/props` returned model `RICOH GR III` and battery data | repeat after camera restart |
 | HTTP live-view | E3 | `/v1/liveview` supplied complete JPEG frames to the formal display pipeline | repeat across cameras and longer runs |
 | StickS3 display rendering | E3 | user visually confirmed GR III live image; logs confirmed decoded/pushed frames | repeat across power cycles and another camera |
@@ -222,6 +222,27 @@ power-state guarding or notification handling.
 Before changing the GR III payload, instrument Button A detection and BLE
 write completion. A successful, focus-dependent delay is not by itself
 evidence that the GR IV Shooting Flavor pre-write should be copied to GR III.
+
+## Experiment GR3-E3-008
+
+| Field | Value |
+|---|---|
+| Date | 2026-07-16 |
+| Camera | Ricoh GR III, firmware Ver.2.00 |
+| Firmware environment | `universal-sticks3` |
+| Baseline first shot | button poll upper bound 117 ms; UI 16 ms; service lookup 212 ms; characteristic discovery 3,750 ms; Operation Request write 100 ms; firmware total 4,079 ms |
+| Same-connection second shot | button poll upper bound 117 ms; cached lookup 1 ms; Operation Request write 108 ms; firmware total 126 ms |
+| Change | discover and cache UUID-selected shutter characteristics immediately after authenticated BLE connection, before Wi-Fi LiveView; dispatch Button A without a pre-shot full-screen status draw |
+| Optimized cold-start first shot | button poll upper bound 2 ms in this sample; cached lookup 0 ms; Operation Request write 187 ms; firmware total 187 ms |
+| Startup cost | shutter preparation added 3,192 ms to this connection (`service=192 ms`, `characteristic=3,000 ms`) |
+| UI result | user confirmed no transient BLE status page and described the first shot as sufficiently fast |
+| Physical result | user confirmed successful AF capture before and after optimization |
+| Evidence level | E3 integrated latency regression on one GR III Ver.2.00 body |
+
+The cache holds NimBLE objects only for the current authenticated connection
+and is cleared on disconnect. It does not persist or hard-code target handles.
+GR III still uses Operation Request alone; GR IV retains its verified Shooting
+Flavor pre-write.
 
 ## Experiment record template
 

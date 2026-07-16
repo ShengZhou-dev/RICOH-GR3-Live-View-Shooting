@@ -143,9 +143,15 @@ public:
   const String& lastError() const;
 
 private:
+  bool prepareShutterCharacteristics(String& errorOut,
+                                     uint32_t* serviceLookupMs = nullptr,
+                                     uint32_t* characteristicLookupMs = nullptr);
+  void clearCachedShutterCharacteristics();
   bool _begun = false;
   bool _connected = false;
   bool _lastFailureResourceExhausted = false;
   String _lastError;
   void* _client = nullptr;
+  void* _operationRequestCharacteristic = nullptr;
+  void* _shootingFlavorCharacteristic = nullptr;
 };

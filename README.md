@@ -85,7 +85,7 @@ platformio device monitor --baud 115200
 | 实体按键 | 状态场景 | 触发行为描述 |
 | :--- | :--- | :--- |
 | **Button A** | 开机机型选择页 | 短按切换 GR III / GR IV；长按确认；连续 2 分钟无操作则自动关机。 |
-| **Button A** | 实时预览中 (`LIVEVIEW_RUNNING`) | 触发 BLE 自动对焦 (AF) 并进行抓拍 (写入 `ShootingFlavor=IMMEDIATE`) |
+| **Button A** | 实时预览中 (`LIVEVIEW_RUNNING`) | 触发 BLE 自动对焦 (AF) 并进行抓拍；GR III 直接写入已验证的 `OperationRequest`，GR IV 保留 `ShootingFlavor=IMMEDIATE` + `OperationRequest` 流程。连接时会预热快门特征，使开机后的第一张与后续拍摄同样迅速。 |
 | **Button A** | 防误唤醒休眠状态 (`CAMERA_SLEEP_GUARD`) | 手动清除 Guard 冷却，强行重建 BLE 连接栈并唤醒/重连相机 |
 | **Button B** | 任意状态下 (长按 3 秒) | 触发蓝牙配对重置：清除本地蓝牙配对信息与绑定关系，断开当前 Wi-Fi/BLE 连接，并重新进入 BLE 扫描配对模式 |
 | **电源键 (BtnPWR)** | 任意状态下 (双击) | StickS3 关机/开机 |

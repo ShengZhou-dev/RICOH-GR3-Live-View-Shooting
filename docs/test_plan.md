@@ -60,6 +60,7 @@ COM 端口按实际设备替换。
 5. **Button A AF 快门**
    - LiveView 正常运行时按 Button A。
    - 期望：日志包含 `BLE: Ricoh shutter OperationRequest START param=1 autofocus=1`。
+   - 冷启动后的第一张与同连接第二张均记录 `BUTTON_A_DETECTED`、`BLE_SHUTTER_TIMING` 和 `SHUTTER_TIMING`；GR III 路径不应出现 `ShootingFlavor` 写入，也不应在拍摄前覆盖 LiveView 状态页。
 
 ## Preview 性能测试
 

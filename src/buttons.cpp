@@ -12,6 +12,9 @@ ButtonEvents Buttons::poll() {
   M5.update();
 
   ButtonEvents events;
+  events.sampledAtMs = millis();
+  events.pollGapMs = _lastPollAtMs == 0 ? 0 : events.sampledAtMs - _lastPollAtMs;
+  _lastPollAtMs = events.sampledAtMs;
   if (M5.BtnA.wasPressed()) {
     events.buttonA = true;
     events.any = true;

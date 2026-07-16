@@ -1146,6 +1146,31 @@ bool RicohBleClient::connect(const RicohBleDeviceInfo& info, const RicohBleConne
     return false;
   }
 
+  // Discover the shutter characteristic before Wi-Fi LiveView starts. GR III
+  // answers GATT discovery much more slowly while it is also serving the MJPEG
+  // stream; warming this cache here keeps the first Button A press as fast as
+  // every subsequent press. A discovery failure does not block LiveView: shoot()
+  // retains a lazy retry path and will report the precise error if A is pressed.
+  if (supportsShutter()) {
+    String shutterPrepareError;
+    uint32_t serviceLookupMs = 0;
+    uint32_t characteristicLookupMs = 0;
+    const uint32_t shutterPrepareStartedAt = millis();
+    if (prepareShutterCharacteristics(shutterPrepareError,
+                                      &serviceLookupMs,
+                                      &characteristicLookupMs)) {
+      Serial.printf("BLE: shutter control prepared profile=%s service_ms=%lu characteristic_ms=%lu total_ms=%lu\n",
+                    protocolProfile().id,
+                    static_cast<unsigned long>(serviceLookupMs),
+                    static_cast<unsigned long>(characteristicLookupMs),
+                    static_cast<unsigned long>(millis() - shutterPrepareStartedAt));
+    } else {
+      Serial.printf("BLE: shutter control prepare deferred profile=%s error=%s\n",
+                    protocolProfile().id,
+                    shutterPrepareError.c_str());
+    }
+  }
+
   _lastFailureResourceExhausted = false;
   _lastError = "";
   const NimBLEConnInfo secureInfo = client->getConnInfo();
@@ -1830,6 +1855,7 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
 
 bool RicohBleClient::shoot(bool autofocus) {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  const uint32_t startedAt = millis();
   if (!supportsShutter()) {
     _lastError = String("BLE shutter is not verified for profile ") + protocolProfile().id;
     return false;
@@ -1839,29 +1865,24 @@ bool RicohBleClient::shoot(bool autofocus) {
     return false;
   }
 
-  // RICOH GR uses a single capture operation instead of generic
-  // half-press/full-press/release characteristics. GR IV requires the
-  // verified ShootingFlavor=IMMEDIATE pre-write. GR III Ver.2.00 was
-  // target-tested with OperationRequest={START, AF|NO_AF} alone.
-  NimBLERemoteService* shootingService = client->getService(NimBLEUUID(RICOH_BLE_SHOOTING_SERVICE_UUID));
   String err;
-  NimBLERemoteCharacteristic* operationRequest =
-      writableCharacteristic(shootingService, RICOH_BLE_OPERATION_REQUEST_UUID, "OperationRequest", err);
-  if (operationRequest == nullptr) {
+  uint32_t serviceLookupMs = 0;
+  uint32_t characteristicLookupMs = 0;
+  if (!prepareShutterCharacteristics(err, &serviceLookupMs, &characteristicLookupMs)) {
     _lastError = err;
     return false;
   }
 
+  // RICOH GR uses a single capture operation instead of generic
+  // half-press/full-press/release characteristics. GR IV requires the
+  // verified ShootingFlavor=IMMEDIATE pre-write. GR III Ver.2.00 was
+  // target-tested with OperationRequest={START, AF|NO_AF} alone.
+  NimBLERemoteCharacteristic* operationRequest =
+      static_cast<NimBLERemoteCharacteristic*>(_operationRequestCharacteristic);
+  const uint32_t preparedAt = millis();
   if (protocolProfile().capabilities.shutterUsesFlavor) {
     NimBLERemoteCharacteristic* shootingFlavor =
-        writableCharacteristic(shootingService,
-                               RICOH_BLE_SHOOTING_FLAVOR_UUID,
-                               "ShootingFlavor",
-                               err);
-    if (shootingFlavor == nullptr) {
-      _lastError = err;
-      return false;
-    }
+        static_cast<NimBLERemoteCharacteristic*>(_shootingFlavorCharacteristic);
     const uint8_t flavorPayload[] = {RICOH_SHOOTING_FLAVOR_IMMEDIATE};
     if (!writeCharacteristicValue(shootingFlavor,
                                   flavorPayload,
@@ -1875,22 +1896,98 @@ bool RicohBleClient::shoot(bool autofocus) {
 
   const uint8_t operationParam = autofocus ? RICOH_OPERATION_PARAM_AF : RICOH_OPERATION_PARAM_NO_AF;
   const uint8_t operationPayload[] = {RICOH_OPERATION_START, operationParam};
+  const uint32_t operationWriteStartedAt = millis();
   if (!writeCharacteristicValue(operationRequest, operationPayload, sizeof(operationPayload), "OperationRequest", err)) {
     _lastError = err;
     return false;
   }
 
   _lastError = "";
+  const uint32_t completedAt = millis();
   Serial.printf("BLE: Ricoh shutter profile=%s flavor_write=%u OperationRequest START param=%u autofocus=%d\n",
                 protocolProfile().id,
                 protocolProfile().capabilities.shutterUsesFlavor ? 1U : 0U,
                 static_cast<unsigned>(operationParam),
                 autofocus ? 1 : 0);
+  Serial.printf("BLE_SHUTTER_TIMING,profile=%s,service_lookup_ms=%lu,prepare_ms=%lu,operation_write_ms=%lu,total_ms=%lu\n",
+                protocolProfile().id,
+                static_cast<unsigned long>(serviceLookupMs),
+                static_cast<unsigned long>(characteristicLookupMs + (operationWriteStartedAt - preparedAt)),
+                static_cast<unsigned long>(completedAt - operationWriteStartedAt),
+                static_cast<unsigned long>(completedAt - startedAt));
   return true;
+}
+
+bool RicohBleClient::prepareShutterCharacteristics(String& errorOut,
+                                                   uint32_t* serviceLookupMs,
+                                                   uint32_t* characteristicLookupMs) {
+  if (serviceLookupMs != nullptr) {
+    *serviceLookupMs = 0;
+  }
+  if (characteristicLookupMs != nullptr) {
+    *characteristicLookupMs = 0;
+  }
+
+  if (_operationRequestCharacteristic != nullptr &&
+      (!protocolProfile().capabilities.shutterUsesFlavor ||
+       _shootingFlavorCharacteristic != nullptr)) {
+    errorOut = "";
+    return true;
+  }
+
+  NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  if (!isConnected() || client == nullptr) {
+    errorOut = "BLE not connected";
+    return false;
+  }
+
+  clearCachedShutterCharacteristics();
+  const uint32_t serviceStartedAt = millis();
+  NimBLERemoteService* shootingService =
+      client->getService(NimBLEUUID(RICOH_BLE_SHOOTING_SERVICE_UUID));
+  const uint32_t serviceReadyAt = millis();
+  if (serviceLookupMs != nullptr) {
+    *serviceLookupMs = serviceReadyAt - serviceStartedAt;
+  }
+
+  NimBLERemoteCharacteristic* operationRequest =
+      writableCharacteristic(shootingService,
+                             RICOH_BLE_OPERATION_REQUEST_UUID,
+                             "OperationRequest",
+                             errorOut);
+  if (operationRequest == nullptr) {
+    return false;
+  }
+  _operationRequestCharacteristic = operationRequest;
+
+  if (protocolProfile().capabilities.shutterUsesFlavor) {
+    NimBLERemoteCharacteristic* shootingFlavor =
+        writableCharacteristic(shootingService,
+                               RICOH_BLE_SHOOTING_FLAVOR_UUID,
+                               "ShootingFlavor",
+                               errorOut);
+    if (shootingFlavor == nullptr) {
+      clearCachedShutterCharacteristics();
+      return false;
+    }
+    _shootingFlavorCharacteristic = shootingFlavor;
+  }
+
+  if (characteristicLookupMs != nullptr) {
+    *characteristicLookupMs = millis() - serviceReadyAt;
+  }
+  errorOut = "";
+  return true;
+}
+
+void RicohBleClient::clearCachedShutterCharacteristics() {
+  _operationRequestCharacteristic = nullptr;
+  _shootingFlavorCharacteristic = nullptr;
 }
 
 void RicohBleClient::disconnect() {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
+  clearCachedShutterCharacteristics();
   if (client != nullptr) {
     if (client->isConnected()) {
       client->disconnect();

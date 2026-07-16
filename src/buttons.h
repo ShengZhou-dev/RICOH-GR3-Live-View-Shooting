@@ -8,6 +8,8 @@ struct ButtonEvents {
   bool resetPairing = false;
   bool powerOff = false;
   bool any = false;
+  uint32_t sampledAtMs = 0;
+  uint32_t pollGapMs = 0;
 };
 
 class Buttons {
@@ -20,4 +22,5 @@ private:
 
   uint32_t _key2PressedSince = 0;
   bool _key2HoldReported = false;
+  uint32_t _lastPollAtMs = 0;
 };
