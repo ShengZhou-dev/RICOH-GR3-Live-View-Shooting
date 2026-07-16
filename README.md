@@ -175,13 +175,13 @@ graph TD
 
 ## 相机兼容性状态 (Camera Compatibility)
 
-> [!NOTE]
-> 本固件和协议参数已在 **RICOH GR IV** 与 **RICOH GR IV HDF** 上完成实机验证。
+> [!WARNING]
+> 本仓库发布的 `v1.0.0` 和默认 `gr3-sticks3` 固件仅面向 **RICOH GR III**。**RICOH GR IV / GR IV HDF 用户请勿刷入本固件**，请使用 sky18Dragon 原项目的 [GR IV 固件 v1.0.1](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting/releases/tag/v1.0.1)。`universal-sticks3` 仅用于兼容性开发与测试，不建议普通用户使用。
 
 | 相机系列 | 兼容状态 | 兼容性说明 |
 | :--- | :---: | :--- |
-| **RICOH GR IV HDF** | **已验证可用** | 固件核心开发和实机测试靶机，提供最完美的支持。 |
-| **RICOH GR IV** | **已验证可用** | 已完成 BLE 配对与重连、Wi-Fi 激活、LiveView 和 BLE 快门实机验证；新的 B 独立 AF / A 无 AF 组合尚待 GR IV 回归。 |
+| **RICOH GR IV HDF** | **使用原项目固件** | 请使用 sky18Dragon 的 [GR IV 固件 v1.0.1](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting/releases/tag/v1.0.1)；本仓库发布的 GR III 固件不适用。 |
+| **RICOH GR IV** | **使用原项目固件** | 请使用 sky18Dragon 的 [GR IV 固件 v1.0.1](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting/releases/tag/v1.0.1)；本仓库发布的 GR III 固件不适用。 |
 | **RICOH GR III Ver.2.00** | **单机实测可用** | 已验证配对/重连、UUID WLAN、缓存连接、HTTP LiveView、屏幕渲染、电源/休眠保护、手动唤醒、B 独立 AF 与 A 无 AF 快门。 |
 | **RICOH GR IIIx** | **尚未验证** | 不从 GR III 结果推定兼容，需要独立实机证据。 |
 | **RICOH GR II** | **当前不可用** | 缺乏低功耗蓝牙 (BLE) 先行广播和按需激活 Wi-Fi AP 的交互链路。 |

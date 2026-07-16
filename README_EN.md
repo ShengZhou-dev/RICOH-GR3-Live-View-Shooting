@@ -167,13 +167,13 @@ Customize these constants in [src/config.h](file:///C:/Users/Administrator/Docum
 
 ## Camera Compatibility
 
-> [!NOTE]
-> The current code and protocol parameters have been verified on both **RICOH GR IV** and **RICOH GR IV HDF**.
+> [!WARNING]
+> This repository's `v1.0.0` release and default `gr3-sticks3` firmware are intended only for the **RICOH GR III**. **Do not flash this firmware onto a RICOH GR IV or GR IV HDF.** Those cameras should use sky18Dragon's upstream [GR IV firmware v1.0.1](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting/releases/tag/v1.0.1). `universal-sticks3` is retained only for compatibility development and testing and is not recommended for general users.
 
 | Camera Series | Status | Compatibility Notes |
 | :--- | :---: | :--- |
-| **RICOH GR IV HDF** | **Verified Working** | Core development target. Supports BLE shutter and LiveView out of the box. |
-| **RICOH GR IV** | **Verified Working** | Pairing, reconnect, Wi-Fi, LiveView, and BLE shutter are verified; the new split B-focus/A-no-AF controls still need a GR IV regression test. |
+| **RICOH GR IV HDF** | **Use Upstream Firmware** | Use sky18Dragon's [GR IV firmware v1.0.1](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting/releases/tag/v1.0.1); this repository's GR III release firmware does not apply. |
+| **RICOH GR IV** | **Use Upstream Firmware** | Use sky18Dragon's [GR IV firmware v1.0.1](https://github.com/sky18Dragon/RICOH-GR-Live-View-Shooting/releases/tag/v1.0.1); this repository's GR III release firmware does not apply. |
 | **RICOH GR III Ver.2.00** | **Verified on One Body** | Pairing, reconnect, UUID WLAN, LiveView, standby guard, manual wake, focus-only B and no-AF A capture passed. |
 | **RICOH GR IIIx** | **Not Yet Verified** | Do not infer compatibility from the GR III result; it needs its own hardware test. |
 | **RICOH GR II** | **Not Supported** | Lacks the BLE-first broadcast wake-up and on-demand Wi-Fi AP control interfaces. |
